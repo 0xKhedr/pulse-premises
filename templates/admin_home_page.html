@@ -1,465 +1,109 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
-    <title>Smart Building Admin</title>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#111b2c">
+    <meta name="description" content="Monitor your buildings, review connectivity and alarms, and manage your smart building portfolio.">
+    <title>Overview | Smart Building</title>
+    <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
     <link rel="manifest" href="/static/manifest.json">
-    <meta name="theme-color" content="#08111f">
-    <meta name="apple-mobile-web-app-capable" content="yes">
-
-    <style>
-        body {
-            margin: 0;
-            font-family: Arial, sans-serif;
-            background: #0f172a;
-            color: white;
-        }
-
-        .header {
-            padding: 28px 36px;
-            background: #111827;
-            border-bottom: 1px solid #334155;
-        }
-
-        .header h1 {
-            margin: 0;
-            font-size: 32px;
-        }
-
-        .header p {
-            margin: 10px 0 0;
-            color: #cbd5e1;
-            font-size: 16px;
-        }
-
-        .section {
-            padding: 30px 36px 10px;
-        }
-
-        .section h2 {
-            margin: 0 0 18px;
-            font-size: 22px;
-            color: #f8fafc;
-        }
-        .summary-grid {
-           display: grid;
-           grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-           gap: 16px;
-           padding: 28px 36px 5px;
-}
-
-.summary-card {
-    background: #1e293b;
-    border: 1px solid #475569;
-    border-radius: 16px;
-    padding: 20px;
-    box-shadow: 0 10px 24px rgba(0,0,0,0.22);
-}
-
-        .summary-title {
-    color: #cbd5e1;
-    font-size: 14px;
-    margin-bottom: 8px;
-}
-
-        .summary-value {
-    font-size: 30px;
-    font-weight: bold;
-    color: #ffffff;
-}
-
-        .summary-sub {
-    margin-top: 6px;
-    font-size: 12px;
-    color: #cbd5e1;
-}
-
-        .good {
-    color: #86efac;
-}
-
-        .bad {
-    color: #fecaca;
-}
-
-        .warn {
-    color: #fde68a;
-}
-
-        .grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-            gap: 18px;
-        }
-
-        .card {
-            background: #1e293b;
-            border: 1px solid #475569;
-            border-radius: 16px;
-            padding: 22px;
-            text-decoration: none;
-            color: white;
-            box-shadow: 0 10px 24px rgba(0,0,0,0.25);
-            transition: 0.15s ease;
-        }
-
-        .card:hover {
-            transform: translateY(-3px);
-            border-color: #38bdf8;
-            background: #243247;
-        }
-
-        .card h3 {
-            margin: 0 0 10px;
-            font-size: 21px;
-            color: #ffffff;
-        }
-
-        .card p {
-            margin: 0;
-            color: #cbd5e1;
-            line-height: 1.45;
-        }
-
-        .badge {
-            display: inline-block;
-            margin-bottom: 12px;
-            padding: 5px 10px;
-            border-radius: 20px;
-            background: #0f172a;
-            color: #93c5fd;
-            font-size: 12px;
-            font-weight: bold;
-        }
-
-        .tools {
-            padding: 10px 36px 36px;
-        }
-
-        .quick-box {
-            background: #111827;
-            border: 1px solid #334155;
-            border-radius: 16px;
-            padding: 22px;
-            margin-top: 18px;
-        }
-
-        .quick-box h3 {
-            margin: 0 0 14px;
-        }
-
-        .row {
-            display: flex;
-            gap: 10px;
-            flex-wrap: wrap;
-            margin-bottom: 12px;
-        }
-
-        input {
-            background: #0f172a;
-            color: white;
-            border: 1px solid #334155;
-            border-radius: 8px;
-            padding: 10px 12px;
-            min-width: 180px;
-        }
-
-        button {
-            background: #2563eb;
-            color: white;
-            border: none;
-            border-radius: 8px;
-            padding: 10px 14px;
-            cursor: pointer;
-            font-weight: bold;
-        }
-
-        button:hover {
-            background: #1d4ed8;
-        }
-
-        .logout-btn {
-            display: inline-block;
-            margin-top: 16px;
-            padding: 10px 15px;
-            border-radius: 8px;
-            background: #dc2626;
-            color: white;
-            text-decoration: none;
-            font-weight: bold;
-        }
-
-        .logout-btn:hover {
-            background: #b91c1c;
-        }
-    </style>
-<link rel="stylesheet" href="/static/bright_theme.css">
+    <link rel="stylesheet" href="/static/bright_theme.css">
+    <link rel="stylesheet" href="/static/admin_dashboard.css?v=6">
 </head>
-
-<body>
-
-    <div class="header">
-        <h1>Smart Building Management Admin</h1>
-        <p>Central control page for provisioning, monitoring, maps, gateways, devices, and alarms.</p>
-        <a class="logout-btn" href="/logout">Logout</a>
-    </div>
-    <div class="summary-grid">
-    <div class="summary-card">
-        <div class="summary-title">Clients</div>
-        <div class="summary-value" id="sumClients">--</div>
-    </div>
-
-    <div class="summary-card">
-        <div class="summary-title">Sites</div>
-        <div class="summary-value" id="sumSites">--</div>
-    </div>
-
-    <div class="summary-card">
-        <div class="summary-title">Buildings</div>
-        <div class="summary-value" id="sumBuildings">--</div>
-    </div>
-
-    <div class="summary-card">
-        <div class="summary-title">Rooms</div>
-        <div class="summary-value" id="sumRooms">--</div>
-    </div>
-
-    <div class="summary-card">
-        <div class="summary-title">Devices Online</div>
-        <div class="summary-value good" id="sumDevicesOnline">--</div>
-        <div class="summary-sub" id="sumDevicesTotal">Total: --</div>
-    </div>
-
-    <div class="summary-card">
-        <div class="summary-title">Devices Offline</div>
-        <div class="summary-value bad" id="sumDevicesOffline">--</div>
-    </div>
-
-    <div class="summary-card">
-        <div class="summary-title">Active Alarms</div>
-        <div class="summary-value warn" id="sumAlarms">--</div>
-    </div>
-
-    <div class="summary-card">
-        <div class="summary-title">Gateways Online</div>
-        <div class="summary-value good" id="sumGatewaysOnline">--</div>
-        <div class="summary-sub" id="sumGatewaysTotal">Total: --</div>
-    </div>
-</div>
-
-    <div class="section">
-        <h2>Live Monitoring</h2>
-
-        <div class="grid">
-            <a class="card" href="/floor-live-view">
-                <span class="badge">LIVE</span>
-                <h3>Floor Live View</h3>
-                <p>View rooms, devices, live telemetry, alarms, and online/offline status.</p>
-            </a>
-
-            <a class="card" href="/gateway-monitor">
-                <span class="badge">LIVE</span>
-                <h3>Gateway Monitor</h3>
-                <p>Monitor TTN gateway connection status, last uplink, protocol, and IP.</p>
-            </a>
-
-            <a class="card" href="/admin/setup">
-                <span class="badge">SETUP</span>
-                <h3>Admin Setup Manager</h3>
-                <p>Create clients, sites, buildings, floors, upload maps, create gateways, and prepare the system before provisioning LILYGO nodes.</p>
-            </a>
-
-            <a class="card" href="/admin/gateway-placement">
-                <span class="badge">GATEWAYS</span>
-                <h3>Gateway Placement</h3>
-                <p>Place gateways on floor maps, edit their location, and view online/offline status.</p>
-            </a>
-
-            <a class="card" href="/admin/alarms">
-
-                <span class="badge">ALARMS</span>
-                <h3>Alarm History</h3>
-                <p>View active, acknowledged, and resolved alarms with timestamps and telemetry.</p>
-            </a>
-
-            <a class="card" href="/admin/client-access">
-                <span class="badge">ACCESS</span>
-                <h3>Client Access Manager</h3>
-                <p>Create client users and control which client, site, building, or floor they can view.</p>
-            </a>
-
-            <a class="card" href="/device-capabilities-manager">
-                <span class="badge">DEVICES</span>
-                <h3>Device Capabilities</h3>
-                <p>Set environment, energy, safety, and occupancy capabilities for each node.</p>
-            </a>
-
-            <a class="card" href="/admin/audit-log">
-                <div class="card-icon">📜</div>
-                <h3>Audit Log</h3>
-                <p>View admin actions, alarm actions, gateway/device movements, access changes, and system activity.</p>
-                <span class="card-link">Open Audit Log →</span>
-            </a>
+<body class="dashboard">
+    {% set workspace_title = 'Overview' %}
+    {% set workspace_nav = '/admin' %}
+    {% set workspace_content_class = 'content' %}
+    {% include 'workspace_start.html' %}
+    <section class="page-heading" aria-labelledby="pageTitle">
+        <div>
+            <p class="eyebrow">Your portfolio, at a glance</p>
+            <h1 id="pageTitle">Building operations</h1>
+            <p>Stay ahead of issues. Keep every space connected.</p>
         </div>
-    </div>
-
-        <div class="section">
-        <h2>Exports & Reports</h2>
-
-        <div class="grid">
-            <a class="card" href="/admin/export/full-structure.csv">
-                <span class="badge">CSV</span>
-                <h3>Full Structure Export</h3>
-                <p>Export all clients, sites, buildings, floors, rooms, devices, and gateways in one organized hierarchy CSV.</p>
-            </a>
-
-            <a class="card" href="/admin/export/device-inventory.csv">
-                <span class="badge">CSV</span>
-                <h3>Device Inventory Export</h3>
-                <p>Export all nodes with DevEUI, type, location, battery, signal, alarm state, telemetry source, and latest telemetry.</p>
-            </a>
-
-            <a class="card" href="/alarms/export.csv?limit=5000">
-                <span class="badge">CSV</span>
-                <h3>Alarm History Export</h3>
-                <p>Export alarm history including active, acknowledged, resolved alarms, timestamps, and telemetry.</p>
-            </a>
-
-            <a class="card" href="/audit-log/export.csv?limit=5000">
-                <span class="badge">CSV</span>
-                <h3>Audit Log Export</h3>
-                <p>Export admin actions, alarm actions, device/gateway movement logs, and access permission changes.</p>
-            </a>
+        <div class="heading-actions">
+            <button class="secondary-button" id="refreshSummary" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.34 5.66M20 4v7h-7"/></svg><span>Refresh</span></button>
+            <a class="primary-button" href="/floor-live-view">Open live floor</a>
         </div>
+    </section>
+
+    <div class="summary-notice" id="summaryNotice" role="status" hidden></div>
+    <noscript><p class="summary-notice">Enable JavaScript to load live readings and use workspace tools. Navigation and report downloads remain available below.</p></noscript>
+
+    <section class="summary-grid" id="summaryMetrics" aria-label="Portfolio status" aria-busy="true">
+        <article class="metric-card metric-primary">
+            <div class="metric-top"><span class="metric-icon blue" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M9 6h6m-6 4h6"/></svg></span><a href="/device-capabilities-manager">View devices</a></div>
+            <p>Devices online</p><div class="metric-value-row"><strong id="sumDevicesOnline">&mdash;</strong><span id="sumDevicesTotal">Loading devices</span></div>
+            <div class="metric-caption" id="deviceHealth">Checking connectivity</div>
+        </article>
+        <article class="metric-card">
+            <div class="metric-top"><span class="metric-icon green" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 12.5a11 11 0 0 1 14 0M8.5 16a6 6 0 0 1 7 0M12 20h.01M2 9a16 16 0 0 1 20 0"/></svg></span><a href="/gateway-monitor">View network</a></div>
+            <p>Gateways online</p><div class="metric-value-row"><strong id="sumGatewaysOnline">&mdash;</strong><span id="sumGatewaysTotal">Loading gateways</span></div>
+            <div class="metric-caption" id="gatewayHealth">Checking connectivity</div>
+        </article>
+        <article class="metric-card">
+            <div class="metric-top"><span class="metric-icon amber" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg></span><a href="/admin/alarms">Review alarms</a></div>
+            <p>Devices with active alarms</p><div class="metric-value-row"><strong id="sumAlarms">&mdash;</strong><span id="alarmCaption">Loading alarms</span></div>
+            <div class="metric-caption">Review, acknowledge and resolve</div>
+        </article>
+        <article class="metric-card">
+            <div class="metric-top"><span class="metric-icon violet" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 21V7l8-4 8 4v14M8 9h2m4 0h2m-8 4h2m4 0h2"/></svg></span><a href="/admin/setup">Manage estate</a></div>
+            <p>Managed buildings</p><div class="metric-value-row"><strong id="sumBuildings">&mdash;</strong><span>across your portfolio</span></div>
+            <div class="metric-caption" id="portfolioCaption">Loading estate</div>
+        </article>
+    </section>
+
+    <div class="dashboard-grid">
+        <section class="panel connectivity-panel" aria-labelledby="connectivityTitle">
+            <div class="panel-heading"><div><p class="eyebrow">Device connectivity</p><h2 id="connectivityTitle">Every connection counts</h2></div><span class="subtle-tag">Current snapshot</span></div>
+            <div class="connectivity-overview"><div><strong id="onlinePercentage">&mdash;</strong><span>of devices online</span></div><p id="connectivityDescription">Fetching the latest connection states for your portfolio.</p></div>
+            <div class="connectivity-bar" id="connectivityBar" role="img" aria-label="Connection states are loading"><span data-state="online"></span><span data-state="stale"></span><span data-state="offline"></span><span data-state="never"></span></div>
+            <dl class="connection-legend"><div><dt><i class="legend-dot online" aria-hidden="true"></i>Online</dt><dd id="legendOnline">&mdash;</dd></div><div><dt><i class="legend-dot stale" aria-hidden="true"></i>Stale</dt><dd id="legendStale">&mdash;</dd></div><div><dt><i class="legend-dot offline" aria-hidden="true"></i>Offline</dt><dd id="legendOffline">&mdash;</dd></div><div><dt><i class="legend-dot never" aria-hidden="true"></i>Never connected</dt><dd id="legendNever">&mdash;</dd></div></dl>
+            <p class="refresh-note">Auto-refreshes every 30 seconds while this page is visible. Updated <time id="lastUpdated">when loaded</time>.</p>
+        </section>
+        <section class="panel attention-panel" aria-labelledby="attentionTitle">
+            <div class="panel-heading"><div><p class="eyebrow">Next actions</p><h2 id="attentionTitle">Needs your attention</h2></div><span class="attention-count" id="attentionCount">&mdash;</span></div>
+            <div id="attentionList" class="attention-list"><p class="muted">Checking alarms and connectivity&hellip;</p></div>
+            <a class="text-link" href="/admin/alarms">Open alarm center</a>
+        </section>
     </div>
 
-    <div class="section">
-        <h2>Map & Layout Tools</h2>
+    <section class="quick-section" aria-label="Quick operations">
+        <a class="operation-card" href="/floor-live-view"><span class="operation-icon blue" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3V6Zm6-3v15m6-12v15"/></svg></span><span><strong>Explore live floors</strong><small>Spaces, sensors and readings</small></span></a>
+        <a class="operation-card" href="/device-capabilities-manager"><span class="operation-icon violet" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M9 6h6m-3 8v6m-3-3h6"/></svg></span><span><strong>Manage devices</strong><small>Enrollment and configuration</small></span></a>
+        <a class="operation-card" href="/admin/setup"><span class="operation-icon green" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 21V9l8-5 8 5v12M9 21v-6h6v6"/></svg></span><span><strong>Set up your estate</strong><small>Clients, buildings and floors</small></span></a>
+    </section>
 
-        <div class="grid">
-            <a class="card" href="/site-map-editor">
-                <span class="badge">SITE</span>
-                <h3>Site Map Editor</h3>
-                <p>Upload site/campus map and draw building polygons.</p>
-            </a>
-
-            <a class="card" href="/floor-editor">
-                <span class="badge">FLOOR</span>
-                <h3>Floor Editor</h3>
-                <p>Upload floor images and draw room polygons.</p>
-            </a>
-
-            <a class="card" href="/node-placement-editor">
-                <span class="badge">NODES</span>
-                <h3>Node Placement</h3>
-                <p>Drag and position devices on the floor map.</p>
-            </a>
+    <section class="tools-section" id="management" aria-labelledby="toolsTitle">
+        <div class="section-heading"><div><p class="eyebrow">Make it work for you</p><h2 id="toolsTitle">Management tools</h2></div><div class="tool-search"><label class="sr-only" for="toolFilter">Filter management tools</label><input id="toolFilter" type="search" placeholder="Filter tools..." aria-controls="toolGroups" autocomplete="off"><button id="clearToolFilter" type="button" hidden>Clear</button></div></div>
+        <div class="tool-groups" id="toolGroups">
+            <article class="tool-group"><div class="group-title"><span class="group-icon blue" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3V6Z"/></svg></span><div><h3>Maps & placement</h3><p>Give your devices a place</p></div></div>
+                <a href="/site-map-editor"><span>Site map editor<small>Draw building footprints</small></span></a>
+                <a href="/floor-editor"><span>Floor editor<small>Create rooms on floor plans</small></span></a>
+                <a href="/node-placement-editor"><span>Node placement<small>Position devices on maps</small></span></a>
+                <a href="/admin/gateway-placement"><span>Gateway placement<small>Map network hardware</small></span></a>
+            </article>
+            <article class="tool-group"><div class="group-title"><span class="group-icon violet" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M9 6h6m-6 4h6"/></svg></span><div><h3>Devices & firmware</h3><p>Bring your hardware together</p></div></div>
+                <a href="/device-capabilities-manager"><span>Device capabilities<small>Assign profiles and features</small></span></a>
+                <a href="/sensor-profile-manager"><span>Sensor profiles<small>Manage decoding profiles</small></span></a>
+                <a href="/sensor-catalog-manager"><span>Sensor catalog<small>Register sensor models</small></span></a>
+                <a href="/firmware-module-manager"><span>Firmware modules<small>Manage compiled drivers</small></span></a>
+            </article>
+            <article class="tool-group"><div class="group-title"><span class="group-icon green" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m9 12 2 2 4-4"/></svg></span><div><h3>Access & system</h3><p>Stay in control of your workspace</p></div></div>
+                <a href="/admin/client-access"><span>Client access<small>Users, roles and scopes</small></span></a>
+                <a href="/alarm-settings-page"><span>Alarm settings<small>Recipients and templates</small></span></a>
+                <a href="/admin/audit-log"><span>Audit log<small>Administrative activity</small></span></a>
+                <a href="/admin/provision-options"><span>Provisioning options<small>Inspect node setup data</small></span></a>
+            </article>
         </div>
-    </div>
+        <p id="toolFilterStatus" class="filter-status" role="status" hidden></p>
+    </section>
 
-    <div class="section">
-        <h2>System & Configuration</h2>
-
-        <div class="grid">
-            <a class="card" href="/sensor-profile-manager">
-                <span class="badge">SENSORS</span>
-                <h3>Sensor Profiles</h3>
-                <p>Create, clone, enable, disable, and manage supported sensor profiles.</p>
-            </a>
-
-            <a class="card" href="/sensor-catalog-manager">
-                <span class="badge">CATALOG</span>
-                <h3>Sensor Catalog</h3>
-                <p>Register and manage physical sensor models available to firmware profiles.</p>
-            </a>
-
-            <a class="card" href="/firmware-module-manager">
-                <span class="badge">FIRMWARE</span>
-                <h3>Firmware Modules</h3>
-                <p>Register and manage sensor drivers already compiled into LILYGO firmware.</p>
-            </a>
-
-            <a class="card" href="/alarm-settings-page">
-                <span class="badge">ALARMS</span>
-                <h3>Alarm Settings</h3>
-                <p>Manage alert email recipients and alarm email templates.</p>
-            </a>
-
-            <a class="card" href="/docs">
-                <span class="badge">API</span>
-                <h3>Swagger API</h3>
-                <p>Open backend API documentation and test endpoints.</p>
-            </a>
-
-            <a class="card" href="/admin/provision-options">
-                <span class="badge">PROVISION</span>
-                <h3>Node Provisioning Options</h3>
-                <p>Check node types, buildings, floors, rooms, and room IDs sent to LILYGO.</p>
-            </a>
-        </div>
-    </div>
-
-   
-
-    <script>
-    
-    async function loadAdminSummary() {
-    try {
-        const res = await fetch("/admin/summary");
-
-        if (!res.ok) {
-            throw new Error("Failed to load summary");
-        }
-
-        const data = await res.json();
-
-        document.getElementById("sumClients").innerText = data.clients;
-        document.getElementById("sumSites").innerText = data.sites;
-        document.getElementById("sumBuildings").innerText = data.buildings;
-        document.getElementById("sumRooms").innerText = data.rooms;
-
-        document.getElementById("sumDevicesOnline").innerText = data.devices.online;
-        document.getElementById("sumDevicesOffline").innerText = data.devices.offline;
-        document.getElementById("sumDevicesTotal").innerText = "Total: " + data.devices.total;
-
-        document.getElementById("sumAlarms").innerText = data.devices.active_alarms;
-
-        document.getElementById("sumGatewaysOnline").innerText = data.gateways.online;
-        document.getElementById("sumGatewaysTotal").innerText = "Total: " + data.gateways.total;
-
-    } catch (err) {
-        console.error("Admin summary error:", err);
-    }
-}
-    
-        
-        
-        loadAdminSummary();
-        setInterval(loadAdminSummary, 10000);
-    </script>
-    
-
-<script src="/static/help_system.js"></script>
-
-<!-- UX Systems -->
-<link href="https://cdnjs.cloudflare.com/ajax/libs/intro.js/7.2.0/introjs.min.css" rel="stylesheet">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/intro.js/7.2.0/intro.min.js"></script>
-<script src="/static/onboarding_tour.js"></script>
-<script src="/static/search_system.js"></script>
-<script src="/static/realtime_toasts.js"></script>
-
-<!-- Chart.js & Graphs System -->
-<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-<script src="/static/graphs.js?v=3"></script>
-<script src="/static/generate_firmware.js?v=3"></script>
-<script>
-if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/service-worker.js');
-  });
-}
-</script>
-<script src="/static/analytics_widget.js"></script>
+    <section class="panel reports-panel" aria-labelledby="reportsTitle"><div class="reports-copy"><div><h2 id="reportsTitle">Take your data further</h2><p>Download a CSV report for analysis or record keeping.</p></div></div><div class="report-links"><a href="/admin/export/full-structure.csv">Estate structure <span>CSV</span></a><a href="/admin/export/device-inventory.csv">Device inventory <span>CSV</span></a><a href="/alarms/export.csv?limit=5000">Alarm history <span>CSV</span></a><a href="/audit-log/export.csv?limit=5000">Audit log <span>CSV</span></a></div></section>
+    <footer class="page-footer"><span>Smart Building &middot; Operations console</span><a href="/docs">API documentation</a></footer>
+    {% include 'workspace_end.html' %}
+    <script src="/static/admin_dashboard.js?v=1" defer></script>
+    <script src="/static/realtime_toasts.js" defer></script>
 </body>
-
-
 </html>

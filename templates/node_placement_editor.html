@@ -1,6 +1,7 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <meta charset="UTF-8">
 <title>Node Placement Editor</title>
     <link rel="manifest" href="/static/manifest.json">
@@ -410,9 +411,15 @@ hr{
 }
 </style>
 <link rel="stylesheet" href="/static/bright_theme.css">
+<link rel="stylesheet" href="/static/workspace.css?v=8">
+<link rel="stylesheet" href="/static/device_map.css?v=1">
+<script src="/static/device_map.js?v=1"></script>
 </head>
 
-<body>
+{% set workspace_title = 'Node placement' %}
+{% set workspace_nav = '/device-capabilities-manager' %}
+<body class="workspace">
+{% include 'workspace_start.html' %}
 
 <div class="header">
     <h1>Node Placement Editor</h1>
@@ -431,6 +438,7 @@ hr{
     </span>
 
     <span id="floorBreadcrumb" class="hint">Select a floor</span>
+    <div id="deviceMapLegend"></div>
 
     <button class="addDeviceBtn" onclick="openAddDeviceModal()">
         + Add New Device
@@ -477,6 +485,7 @@ hr{
 
         <label>Selected Device</label>
         <input id="selectedDeviceName" readonly>
+        <div id="deviceAppearanceEditor"></div>
 
         <span id="roomAssignmentSection">
             <label>Assign To Room</label>
@@ -536,6 +545,7 @@ let dragging = false;
 let dragDevice = null;
 let unplacedDevices = [];
 let discoveredDrawerOpen = true;
+DeviceMap.legend(document.getElementById("deviceMapLegend"));
 
 function toggleDiscoveredDrawer() {
     discoveredDrawerOpen = !discoveredDrawerOpen;
@@ -650,7 +660,7 @@ function placeUnplacedDevice(deviceId, displayX = null, displayY = null) {
 
     existingNode.style.left = centerDisplayX + "px";
     existingNode.style.top = centerDisplayY + "px";
-    existingNode.innerText = iconFor(dev.node_type) + " " + (dev.label || dev.device_id);
+    DeviceMap.renderMarker(existingNode, dev, null);
 
     existingNode.onmousedown = function(e) {
         e.preventDefault();
@@ -890,6 +900,7 @@ function drawRooms(){
 }
 
 function drawNodes(){
+    DeviceMap.hideTooltip();
     nodesLayer.innerHTML = "";
 
     allDevices().forEach(device => {
@@ -907,8 +918,7 @@ function drawNodes(){
         node.style.left = pos.x + "px";
         node.style.top = pos.y + "px";
 
-        node.innerText =
-            iconFor(device.node_type) + " " + (device.label || device.device_id);
+        DeviceMap.renderMarker(node, device, room);
 
         node.onmousedown = function(e){
             e.preventDefault();
@@ -970,6 +980,12 @@ function selectDevice(device, nodeEl){
         device.label || device.device_id;
 
     document.getElementById("roomSelect").value = device.room_id || "";
+    DeviceMap.mountEditor(document.getElementById("deviceAppearanceEditor"), device, saved => {
+        Object.assign(device, saved);
+        document.getElementById("selectedDeviceName").value = saved.label || saved.device_id;
+        if (selectedNodeEl) DeviceMap.renderMarker(selectedNodeEl, device, device._room);
+        renderDeviceList();
+    });
     renderDeviceList();
 }
 
@@ -1150,17 +1166,17 @@ document.addEventListener("DOMContentLoaded", function() {
 });
 </script>
 
-<script src="/static/help_system.js"></script>
+
 
 <!-- UX Systems -->
-<link href="https://cdnjs.cloudflare.com/ajax/libs/intro.js/7.2.0/introjs.min.css" rel="stylesheet">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/intro.js/7.2.0/intro.min.js"></script>
-<script src="/static/onboarding_tour.js"></script>
-<script src="/static/search_system.js"></script>
+
+
+
+
 <script src="/static/realtime_toasts.js"></script>
 
 <!-- Chart.js & Graphs System -->
-<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="/static/vendor/chart.js-4.5.1/chart.umd.min.js"></script>
 <script src="/static/graphs.js?v=3"></script>
 <script src="/static/generate_firmware.js?v=3"></script>
 <script>
@@ -1171,6 +1187,7 @@ if ('serviceWorker' in navigator) {
 }
 </script>
 <script src="/static/analytics_widget.js"></script>
+{% include 'workspace_end.html' %}
 </body>
 
 

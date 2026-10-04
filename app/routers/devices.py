@@ -2,12 +2,15 @@ import logging
 
 logger = logging.getLogger(__name__)
 
+import base64
 import csv
 import json
 import math
 import secrets
+import uuid
 
-from fastapi import APIRouter, File, HTTPException, Query, UploadFile
+import requests
+from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import JSONResponse
 
 from app.config import settings
@@ -18,6 +21,7 @@ from app.main import (
     build_profile_display_telemetry,
     build_profile_live_field_metadata,
     build_profile_live_metadata,
+    get_current_user_from_request,
     get_device_capabilities_list,
     get_device_metadata_by_device_id,
     get_device_scope_for_audit,
@@ -28,19 +32,199 @@ from app.main import (
     merge_profile_live_telemetry_sources,
     profile_unique_string_list,
     read_tb_latest_telemetry,
+    sensor_profile_actor_from_request,
     set_device_formatter,
     set_device_formatter_from_profile,
 )
+from app.schemas.core import (
+    DeviceDownlinkRequest,
+    DevicePresentationUpdate,
+    DeviceProfileAssignment,
+    DeviceSendRateRequest,
+)
+from app.services.device_label import sanitize_label
+from app.services.device_lifecycle import remove_device
+from app.services.device_profiles import assign_device_profile, mark_formatter_synced
 from app.services.device_state import build_device_state
+from app.services.downlinks import CONFIGURATION_F_PORT, decode_downlink_payload, encode_send_rate
 from app.services.export_safety import redact_secrets
+from app.services.join_enrollment import uplink_is_blocked
+from app.services.ttn import ttn_client
 
 router = APIRouter()
+
+
+@router.patch("/devices/{device_id}/presentation")
+def update_device_presentation(device_id: str, data: DevicePresentationUpdate, request: Request):
+    user = get_current_user_from_request(request)
+    if not user or str(user.get("role") or "").lower() != "admin":
+        raise HTTPException(status_code=403, detail="Administrator access required")
+    if not data.model_fields_set:
+        raise HTTPException(status_code=422, detail="Provide a name or map icon")
+    changes = {}
+    if "label" in data.model_fields_set:
+        label = sanitize_label(data.label)
+        if not label:
+            raise HTTPException(status_code=422, detail="Use 1-48 characters: letters, numbers, spaces, _ . - / #")
+        changes.update(label=label, label_locked=1)
+    if "map_icon" in data.model_fields_set:
+        if data.map_icon is None:
+            raise HTTPException(status_code=422, detail="Choose an icon or Automatic")
+        changes["map_icon"] = None if data.map_icon == "auto" else data.map_icon
+    conn = db()
+    try:
+        previous = conn.execute(
+            "SELECT device_id, label, map_icon FROM devices WHERE device_id = ?", (device_id,),
+        ).fetchone()
+        if previous is None:
+            raise HTTPException(status_code=404, detail="Device not found")
+        columns = ", ".join(f"{column} = ?" for column in changes)
+        conn.execute(f"UPDATE devices SET {columns}, updated_at = CURRENT_TIMESTAMP WHERE device_id = ?",
+                     (*changes.values(), device_id))
+        log_audit_event(
+            conn, action="device_presentation_updated", target_type="device", target_id=device_id,
+            actor=str(user.get("email") or user.get("id") or "admin"),
+            details={"previous": dict(previous), "changes": changes},
+            **get_device_scope_for_audit(conn, device_id),
+        )
+        conn.commit()
+        updated = conn.execute(
+            "SELECT device_id, label, map_icon FROM devices WHERE device_id = ?", (device_id,),
+        ).fetchone()
+        return dict(updated)
+    finally:
+        conn.close()
+
+
+@router.get("/devices/downlink-targets")
+def downlink_targets():
+    """Local radio identities, without waiting for a telemetry upstream."""
+    conn = db()
+    try:
+        rows = conn.execute(
+            """SELECT device_id, label, dev_eui FROM devices
+            WHERE dev_eui IS NOT NULL AND LENGTH(dev_eui) = 16
+            ORDER BY COALESCE(label, device_id), device_id"""
+        ).fetchall()
+        return {"devices": [dict(row) for row in rows
+                            if not uplink_is_blocked(conn, row["device_id"], row["dev_eui"])]}
+    finally:
+        conn.close()
+
+
+@router.post("/devices/{device_id}/downlinks")
+def send_device_downlink(device_id: str, data: DeviceDownlinkRequest, request: Request):
+    return queue_device_downlink(device_id, data, request)
+
+
+def queue_device_downlink(device_id: str, data: DeviceDownlinkRequest, request: Request,
+                          *, send_interval_seconds: int | None = None):
+    user = get_current_user_from_request(request)
+    if not user or str(user.get("role") or "").lower() != "admin":
+        raise HTTPException(status_code=403, detail="Administrator access required")
+    if settings.PREVIEW_MODE:
+        raise HTTPException(status_code=409, detail="Downlinks are unavailable in preview mode")
+    raw = decode_downlink_payload(data.payload, data.encoding)
+    conn = db()
+    try:
+        device = conn.execute("SELECT device_id, dev_eui FROM devices WHERE device_id = ?", (device_id,)).fetchone()
+        if device is None:
+            raise HTTPException(status_code=404, detail="Device not found")
+        if not device["dev_eui"] or uplink_is_blocked(conn, device_id, device["dev_eui"]):
+            raise HTTPException(status_code=409, detail="Device must have an approved LoRaWAN identity before receiving downlinks")
+        correlation_id = "sbms:downlink:" + uuid.uuid4().hex
+        try:
+            ttn_client.push_downlink(
+                device_id, f_port=data.f_port, frm_payload=base64.b64encode(raw).decode("ascii"),
+                confirmed=data.confirmed, correlation_id=correlation_id,
+            )
+        except requests.HTTPError as exc:
+            status = exc.response.status_code if exc.response is not None else None
+            if status in (401, 403):
+                raise HTTPException(status_code=503, detail="TTN denied access. Check the API key's application downlink permission.")
+            if status == 404:
+                raise HTTPException(status_code=409, detail="TTN could not find this device in the configured application.")
+            if status is None or status >= 500:
+                raise HTTPException(status_code=502, detail="TTN returned a server error. Queue state is unknown; check TTN before sending again.")
+            raise HTTPException(status_code=502, detail="TTN did not accept the downlink request. Check the device session and queue in TTN.")
+        except requests.RequestException:
+            # A timed-out POST may already be queued. Never retry it automatically.
+            raise HTTPException(status_code=504, detail="TTN did not confirm the request. Its queue state is unknown; check TTN before sending again.")
+        metadata = {
+            "f_port": data.f_port, "byte_count": len(raw), "confirmed": data.confirmed,
+            "encoding": data.encoding, "correlation_id": correlation_id,
+        }
+        if send_interval_seconds is not None:
+            metadata["send_interval_seconds"] = send_interval_seconds
+        log_audit_event(
+            conn, action="device_send_rate_queued" if send_interval_seconds is not None else "device_downlink_queued",
+            target_type="device", target_id=device_id,
+            actor=str(user.get("email") or user.get("id") or "admin"), details=metadata,
+            **get_device_scope_for_audit(conn, device_id),
+        )
+        return {
+            "status": "queued", "device_id": device_id, "device_class": "A", **metadata,
+            "message": "Queued in TTN. Class A delivery waits for an uplink receive window; receipt is not yet confirmed.",
+        }
+    finally:
+        conn.close()
+
+
+@router.get("/devices/{device_id}/configuration")
+def get_device_configuration(device_id: str):
+    conn = db()
+    try:
+        device = conn.execute(
+            "SELECT device_id, label, dev_eui FROM devices WHERE device_id = ?", (device_id,),
+        ).fetchone()
+        if device is None:
+            raise HTTPException(status_code=404, detail="Device not found")
+        last_request = conn.execute(
+            """SELECT details, created_at FROM audit_log
+               WHERE action = 'device_send_rate_queued' AND target_type = 'device' AND target_id = ?
+               ORDER BY id DESC LIMIT 1""", (device_id,),
+        ).fetchone()
+        last_queued = None
+        if last_request:
+            details = json.loads(last_request["details"])
+            last_queued = {
+                "send_interval_seconds": details["send_interval_seconds"],
+                "queued_at": last_request["created_at"],
+                "correlation_id": details["correlation_id"],
+            }
+        can_queue = bool(device["dev_eui"]) and not uplink_is_blocked(conn, device_id, device["dev_eui"])
+        return {
+            "device_id": device_id, "label": device["label"],
+            "can_queue": can_queue and not settings.PREVIEW_MODE,
+            "unavailable_reason": "Downlinks are unavailable in preview mode" if settings.PREVIEW_MODE else (
+                None if can_queue else "Device must have an approved LoRaWAN identity before receiving downlinks"
+            ),
+            "send_rate": {"min_seconds": 30, "max_seconds": 86400, "default_seconds": 30,
+                          "last_queued": last_queued},
+        }
+    finally:
+        conn.close()
+
+
+@router.post("/devices/{device_id}/configuration/send-rate")
+def configure_device_send_rate(device_id: str, data: DeviceSendRateRequest, request: Request):
+    downlink = DeviceDownlinkRequest(
+        f_port=CONFIGURATION_F_PORT, encoding="hex",
+        payload=encode_send_rate(data.send_interval_seconds).hex(), confirmed=False,
+    )
+    return queue_device_downlink(device_id, downlink, request, send_interval_seconds=data.send_interval_seconds)
+
+
+@router.put("/devices/{device_id}/profile")
+def change_device_profile(device_id: str, data: DeviceProfileAssignment, request: Request):
+    return assign_device_profile(device_id, data.profile_id, sensor_profile_actor_from_request(request))
 
 @router.get("/device-status/{device_id}")
 def device_status(device_id: str):
     conn = db()
     try:
         row = get_device_metadata_by_device_id(conn, device_id)
+        latest = conn.execute("SELECT updated_at FROM device_latest_telemetry WHERE device_id=?", (device_id,)).fetchone()
         conn.close()
 
         if not row:
@@ -56,6 +240,9 @@ def device_status(device_id: str):
             telemetry = {}
 
         return {
+            **build_device_state({**dict(row), "telemetry_updated_at": latest["updated_at"] if latest else None},
+                stale_after_seconds=settings.DEVICE_STALE_AFTER_SECONDS,
+                offline_after_seconds=settings.DEVICE_OFFLINE_AFTER_SECONDS),
             "device_id": row["device_id"],
             "node_type": row["node_type"],
             "building": row["building"],
@@ -65,6 +252,7 @@ def device_status(device_id: str):
             "x": row["x"],
             "y": row["y"],
             "icon_type": row["icon_type"],
+            "map_icon": row["map_icon"],
             "telemetry": telemetry,
         }
     finally:
@@ -235,7 +423,7 @@ def devices_status():
             # =================================================
 
             state = build_device_state(
-                device,
+                {**device, "telemetry_updated_at": local_telemetry.get("local_updated_at")},
                 stale_after_seconds=settings.DEVICE_STALE_AFTER_SECONDS,
                 offline_after_seconds=settings.DEVICE_OFFLINE_AFTER_SECONDS,
             )
@@ -244,6 +432,7 @@ def devices_status():
                 {
                     **state,
                     "device_id": device_id,
+                    "deletion_error": device.get("deletion_error"),
 
                     "node_type": (
                         profile.get(
@@ -320,6 +509,7 @@ def devices_status():
                     "label": device.get(
                         "label"
                     ),
+                    "map_icon": device.get("map_icon"),
 
                     "x": device.get("x"),
                     "y": device.get("y"),
@@ -795,32 +985,23 @@ def assign_device_to_room(device_id: str, data: dict):
     finally:
         conn.close()
 @router.delete("/devices/{device_id}")
-def delete_device(device_id: str):
+def delete_device(device_id: str, request: Request):
     conn = db()
     try:
-
-        cur = conn.execute(
-            "DELETE FROM devices WHERE device_id = ?",
-            (device_id,)
-        )
-
-        conn.commit()
-        deleted = cur.rowcount
-        conn.close()
-
-        if deleted == 0:
-            raise HTTPException(status_code=404, detail="Device not found")
-
-        return {
-            "status": "deleted",
-            "device_id": device_id
-        }
-    except Exception:
-        try:
-            conn.rollback()
-        except Exception:
-            pass
-        raise
+        device = conn.execute("SELECT * FROM devices WHERE device_id=?", (device_id,)).fetchone()
+        if device is None:
+            raise HTTPException(404, "Device not found")
+        candidate = conn.execute("""SELECT status FROM device_enrollment_candidates
+            WHERE application_id=? AND (device_id=? OR dev_eui=? COLLATE NOCASE)""",
+            (settings.TTN_APP_ID, device_id, device["dev_eui"] or "")).fetchone()
+        if candidate and candidate["status"] == "registering":
+            raise HTTPException(409, "Wait for enrollment registration to finish before deleting this device")
+        user = get_current_user_from_request(request) or {}
+        actor = str(user.get("email") or user.get("id") or "admin")
+        result = remove_device(conn, device_id, device["dev_eui"] or "", actor)
+        log_audit_event(conn, action="delete_device", actor=actor, target_type="device",
+                        target_id=device_id, details={"ttn_deleted": result.get("ttn_deleted", False), "dev_eui": device["dev_eui"]})
+        return result
     finally:
         conn.close()
 @router.get("/devices/{device_id}/latest-telemetry")
@@ -1791,13 +1972,12 @@ def sync_device_formatter(device_id: str):
             device_id=device_id,
             profile=profile,
         )
+        formatter_applied = mark_formatter_synced(device_id, profile)
 
         return {
             **result,
             "node_type": device["node_type"],
-            "configuration_status": device[
-                "configuration_status"
-            ],
+            "configuration_status": "applied" if formatter_applied else device["configuration_status"],
             "configuration_checksum": device[
                 "configuration_checksum"
             ],

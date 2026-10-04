@@ -1,0 +1,19 @@
+.sb-search-modal { width: min(600px, calc(100% - 32px)); max-height: min(680px, 85dvh); padding: 0; margin: 10vh auto auto; border: 1px solid #d5dfed; border-radius: 14px; background: #fff; color: #17253b; box-shadow: 0 28px 100px #08111f40; font-family: 'DM Sans', 'Segoe UI', sans-serif; }
+.sb-search-modal::backdrop { background: #0d182979; backdrop-filter: blur(4px); }
+.sb-search-modal[open] { display: flex; flex-direction: column; }
+.sb-search-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 20px 8px; }
+.sb-search-heading h2 { margin: 0; font: 700 1rem Manrope, 'Segoe UI', sans-serif; }
+.sb-search-close { min-width: 44px; min-height: 44px; padding: 8px; border: 1px solid #d5dfed; border-radius: 7px; background: #f8fafc; color: #43536a; font: inherit; font-size: .875rem; cursor: pointer; }
+.sb-search-input-wrapper { padding: 8px 20px 16px; border-bottom: 1px solid #dfe6ef; }
+.sb-search-input-wrapper label { display: block; margin-bottom: 8px; color: #526176; font-size: .875rem; }
+.sb-search-input { width: 100%; min-height: 48px; padding: 12px; border: 1px solid #a5b8d5; border-radius: 8px; background: #fff; color: #17253b; font: inherit; font-size: 1rem; }
+.sb-search-input::placeholder { color: #526176; }
+.sb-search-results { min-height: 90px; overflow-y: auto; padding: 10px; overscroll-behavior: contain; }
+.sb-search-item { display: block; padding: 12px; margin: 2px 4px; border: 1px solid transparent; border-radius: 8px; color: #17253b !important; text-decoration: none; }
+.sb-search-item:hover, .sb-search-item:focus { background: #edf3ff; border-color: #cad9f5; }
+.sb-search-item-title { display: block; font-size: .9375rem; font-weight: 650; }
+.sb-search-item-desc { display: block; margin-top: 4px; color: #526176; font-size: .875rem; }
+.sb-search-empty { padding: 20px 12px; color: #526176; font-size: .9375rem; }
+.sb-search-footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding: 14px 20px; border-top: 1px solid #dfe6ef; background: #f8fafc; color: #526176; font-size: .75rem; }
+body.search-open { overflow: hidden; }
+@media (max-width: 590px) { .sb-search-modal { margin-top: 5dvh; max-height: 90dvh; } }

@@ -13,13 +13,20 @@ class Settings(BaseSettings):
 
     TTN_BASE_URL: str = "https://eu1.cloud.thethings.network"
     TTN_APP_ID: str = "smart-building-lora-2"
+    # Optional application-scoped override. Otherwise use the shared backend key.
     TTN_API_KEY: str = ""
+    TTN_AUTO_SETUP_ENABLED: bool = True
+    # Reachable from TTN; Compose supplies its internal service address.
+    TTN_WEBHOOK_BASE_URL: str = ""
+    TTN_WEBHOOK_ID: str = "sbms"
     JOIN_EUI: str = "0000000000000000"
     LORAWAN_APP_KEY: str = ""
     LORAWAN_FREQUENCY_PLAN_ID: str = "EU_863_870_TTN"
     LORAWAN_VERSION: str = "MAC_V1_0_3"
     LORAWAN_PHY_VERSION: str = "PHY_V1_0_3_REV_A"
     TTN_WEBHOOK_SECRET: str = ""
+    # Shared BLE advertisement authentication key, 32 bytes as 64 hex digits.
+    BLE_RELAY_KEY: str = ""
     # The address the LoRaWAN cluster uses to identify its own Join, Network
     # and Application servers when a device is registered. On TTN's cloud this
     # is the same host the API is reached at, so leaving this blank derives it
@@ -28,7 +35,18 @@ class Settings(BaseSettings):
     # itself localhost -- rejects registration with
     # network_server_address_mismatch unless this names what the stack expects.
     TTN_CLUSTER_ADDRESS: str = ""
+    # Shared user/organization backend key for gateway and application management.
+    # Automatic setup also needs application creation and application settings rights.
+    # Never install this backend key on gateway hardware.
+    TTN_GATEWAY_MANAGEMENT_API_KEY: str = ""
+    TTN_GATEWAY_OWNER_ID: str = "admin"
+    TTN_GATEWAY_OWNER_TYPE: str = "users"
+    TTN_GATEWAY_SERVER_ADDRESS: str = ""
+    # Read-only journal written by the bundled stack wrapper. Empty disables collection.
+    TTN_GATEWAY_ATTEMPT_LOG_DIR: str = ""
+    GATEWAY_APPROVAL_MAX_CANDIDATES: int = 500
 
+    THINGSBOARD_ENABLED: bool = True
     THINGSBOARD_URL: str = "http://localhost:8080"
     TB_USERNAME: str = "tenant@thingsboard.org"
     TB_PASSWORD: str = "tenant"
@@ -41,12 +59,13 @@ class Settings(BaseSettings):
     SMTP_PORT: int = 587
 
     ADMIN_EMAIL: str = "admin@system.local"
-    ADMIN_PASSWORD: str = "change-me"
+    ADMIN_PASSWORD: str = "admin"
     SESSION_TTL_SECONDS: int = 28800
     PASSWORD_PBKDF2_ITERATIONS: int = 200000
     COOKIE_SECURE: bool = False
 
     LOCAL_TEST_MODE: bool = False
+    PREVIEW_MODE: bool = False
     CORS_ORIGINS: str = ""
     DEVICE_STALE_AFTER_SECONDS: int = 300
     DEVICE_OFFLINE_AFTER_SECONDS: int = 86400
@@ -60,26 +79,25 @@ class Settings(BaseSettings):
     # --- Over-the-air enrollment ------------------------------------------
     # A node whose DevEUI the network has never seen cannot join, and cannot
     # therefore be discovered by the webhook. Enrollment closes that gap: the
-    # app watches gateway traffic for join requests, and registers a DevEUI in
-    # TTN once the request's MIC proves the sender already holds this
-    # deployment's shared AppKey.
+    # app watches gateway traffic for join requests and queues verified devices
+    # for individual portal approval. Only Accept registers an identity in TTN.
     #
-    # Off by default, and an open window is deliberately not persisted -- a
+    # Enabled by default, and an open window is deliberately not persisted -- a
     # restart closes it, so the system fails closed.
-    AUTO_ENROLLMENT_ENABLED: bool = False
+    AUTO_ENROLLMENT_ENABLED: bool = True
     # How long a window stays open once an administrator opens one.
     AUTO_ENROLLMENT_WINDOW_SECONDS: int = 600
-    # Registrations allowed per window, so one open window cannot be used to
-    # flood the TTN device registry.
+    # New approval candidates allowed per discovery window. Repeat requests
+    # update existing candidates without consuming additional quota.
     AUTO_ENROLLMENT_MAX_PER_WINDOW: int = 10
+    # An accepted device without an uplink after this time needs installer attention.
+    AUTO_ENROLLMENT_JOIN_WAIT_SECONDS: int = 900
     # Gateways whose traffic is watched. Empty means every gateway in the
     # gateways table.
     AUTO_ENROLLMENT_GATEWAY_IDS: str = ""
-    # Enrollment reads gateway *traffic* events, which are a different scope
-    # from the application rights TTN_API_KEY carries: an application-scoped
-    # key silently receives only status events, never uplinks. Mint a key with
-    # RIGHT_GATEWAY_READ_TRAFFIC on the gateway and set it here. Falls back to
-    # TTN_API_KEY, which works only if that key happens to be gateway-scoped.
+    # Legacy gateway key fallback when the shared backend key is unset.
+    # Gateway discovery/monitoring use the shared key first. Include
+    # RIGHT_GATEWAY_TRAFFIC_READ, RIGHT_GATEWAY_INFO and RIGHT_GATEWAY_STATUS_READ.
     AUTO_ENROLLMENT_GATEWAY_API_KEY: str = ""
 
     # A decoded uplink is self-describing, and the webhook already stores

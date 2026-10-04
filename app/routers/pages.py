@@ -1,9 +1,18 @@
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 
+from app.config import settings
+
 router = APIRouter()
 templates = Jinja2Templates(directory="templates")
+templates.env.globals["preview_mode"] = settings.PREVIEW_MODE
+
+def get_workspace_user(request):
+    from app.main import get_current_user_from_request
+    return get_current_user_from_request(request)
+
+templates.env.globals["get_workspace_user"] = get_workspace_user
 
 
 @router.get("/login", response_class=HTMLResponse)
@@ -31,6 +40,11 @@ def admin_login_page(request: Request):
 @router.get("/gateway-monitor", response_class=HTMLResponse)
 def gateway_monitor(request: Request):
     return templates.TemplateResponse(request, "gateway_monitor.html", {})
+
+
+@router.get("/admin/ble-bridges", response_class=HTMLResponse)
+def ble_bridges_page(request: Request):
+    return templates.TemplateResponse(request, "ble_bridges_page.html", {})
 
 
 @router.get("/admin/gateway-placement", response_class=HTMLResponse)
@@ -152,3 +166,19 @@ def floor_editor(request: Request):
 @router.get("/device-capabilities-manager", response_class=HTMLResponse)
 def device_capabilities_manager_page(request: Request):
     return templates.TemplateResponse(request, "device_capabilities_manager_page.html", {})
+
+
+@router.get("/devices/{device_id}/configuration-page", response_class=HTMLResponse)
+def device_configuration_page(device_id: str, request: Request):
+    from app.db.connection import get_db_connection
+
+    conn = get_db_connection()
+    try:
+        device = conn.execute(
+            "SELECT device_id, label FROM devices WHERE device_id = ?", (device_id,),
+        ).fetchone()
+        if device is None:
+            raise HTTPException(status_code=404, detail="Device not found")
+        return templates.TemplateResponse(request, "device_configuration_page.html", {"device": dict(device)})
+    finally:
+        conn.close()

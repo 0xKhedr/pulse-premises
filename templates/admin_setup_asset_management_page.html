@@ -1,7 +1,8 @@
 
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
+<meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Setup & Asset Management</title>
     <meta charset="UTF-8">
     <link rel="stylesheet" href="/static/bright_theme.css">
@@ -426,9 +427,13 @@
         }
     </style>
     <link rel="stylesheet" href="/static/bright_theme.css">
+<link rel="stylesheet" href="/static/workspace.css?v=8">
 </head>
 
-<body>
+{% set workspace_title = 'Buildings & assets' %}
+{% set workspace_nav = '/admin/setup' %}
+<body class="workspace">
+{% include 'workspace_start.html' %}
 
 <div class="header">
     <div class="top-row">
@@ -437,7 +442,7 @@
             <h1>Setup & Asset Management</h1>
             <p>
                 Configure the complete smart building structure from one professional workspace:
-                clients, sites, buildings, floors, maps, rooms, gateways, device assignment, and provisioning readiness.
+                clients, sites, buildings, floors, maps, rooms, gateways, and device placement.
             </p>
         </div>
 
@@ -449,17 +454,6 @@
 </div>
 
 <div class="container">
-
-    <div class="note-card">
-        <h2>Provisioning Readiness Notes</h2>
-        <ul>
-            <li><strong>No shared network needed:</strong> The node runs in pure LoRa mode (Wi-Fi and Bluetooth are switched off in firmware). It reaches the backend over LoRaWAN via the gateway and The Things Network, so the node and the server do not need to be on the same network &mdash; or even in the same country. What the <em>server</em> needs is to be reachable by TTN's webhook.</li>
-            <li><strong>Arduino firmware:</strong> There is no Wi-Fi SSID or password in the sketch. What must match is <code>firmware/lorawan_credentials.h</code>, generated from your <code>.env</code> with <code>python tools/generate_lorawan_credentials.py</code>. Every node is flashed with the identical sketch; only the sensor reads inside <code>do_send()</code> differ.</li>
-            <li><strong>Setup order:</strong> Devices self-register on their first uplink, so they can be powered on at any time &mdash; no hierarchy is required first. Recommended order: flash and power the node (it appears under Discovered Devices) → create client → site → building → floor → upload maps → optionally draw rooms → place the node from the discovery inbox.</li>
-            <li><strong>Rooms are optional:</strong> Placement is anchored to a <em>floor</em>, not a room. A device may be placed directly on a floor with no room assigned. The node receives nothing from the backend &mdash; it only transmits; the backend resolves the hierarchy when you place it.</li>
-            <li><strong>Swagger policy:</strong> Swagger remains only for developer testing. Normal setup should be completed from the Admin UI.</li>
-        </ul>
-    </div>
 
     <div class="progress-grid">
         <div class="step">
@@ -500,8 +494,7 @@
     </div>
 
     <div class="grid">
-
-        <div class="card">
+        <div class="card" data-asset-section="organization">
             <div class="card-header-line">
                 <h2>Clients</h2>
                 <span class="pill">CREATE / UPDATE / DELETE</span>
@@ -529,7 +522,7 @@
             <div id="clientStatus" class="status"></div>
         </div>
 
-        <div class="card">
+        <div class="card" data-asset-section="organization">
             <div class="card-header-line">
                 <h2>Sites</h2>
                 <span class="pill">SITE MAP SUPPORTED</span>
@@ -569,7 +562,7 @@
             <div id="siteStatus" class="status"></div>
         </div>
 
-        <div class="card">
+        <div class="card" data-asset-section="buildings">
             <div class="card-header-line">
                 <h2>Buildings</h2>
                 <span class="pill">MAP POLYGON READY</span>
@@ -601,7 +594,7 @@
             <div id="buildingStatus" class="status"></div>
         </div>
 
-        <div class="card">
+        <div class="card" data-asset-section="buildings">
             <div class="card-header-line">
                 <h2>Floors</h2>
                 <span class="pill">FLOOR PLAN REQUIRED</span>
@@ -647,7 +640,7 @@
             <div id="floorStatus" class="status"></div>
         </div>
 
-        <div class="card">
+        <div class="card" data-asset-section="gateways">
             <div class="card-header-line">
                 <h2>Gateways</h2>
                 <span class="pill">ASSIGN / PLACE / MONITOR</span>
@@ -697,7 +690,7 @@
             <div id="gatewayStatus" class="status"></div>
         </div>
 
-        <div class="card">
+        <div class="card" data-asset-section="devices">
             <div class="card-header-line">
                 <h2>Device Assignment</h2>
                 <span class="pill">AFTER PROVISIONING</span>
@@ -729,7 +722,7 @@
             <div id="deviceAssignStatus" class="status"></div>
         </div>
 
-        <div class="card full">
+        <div class="card full" data-asset-section="devices">
             <div class="card-header-line">
                 <h2>Devices & Building Placement</h2>
                 <span class="pill">ADD TO BUILDING / FLOOR / ROOM</span>
@@ -799,7 +792,7 @@
             </div>
         </div>
 
-        <div class="card">
+        <div class="card" data-asset-section="tools">
             <div class="card-header-line">
                 <h2>Operational Links</h2>
                 <span class="pill">GO LIVE CHECK</span>
@@ -849,7 +842,7 @@
             </div>
         </div>
 
-        <div class="card full">
+        <div class="card full" data-asset-section="tools">
             <div class="card-header-line">
                 <h2>Deployment Structure Summary</h2>
                 <span class="pill">LIVE DATABASE VIEW</span>
@@ -1548,16 +1541,16 @@ async function deleteGateway() {
         return;
     }
 
-    if (!confirm("Delete gateway: " + gw.gateway_id + "?")) {
+    if (!confirm("Delete gateway " + gw.gateway_id + " from SBMS and TTN?")) {
         return;
     }
 
     try {
-        await fetchJson(`/gateways/${encodeURIComponent(gw.gateway_id)}`, {
+        await fetchJson(`/gateways/${encodeURIComponent(gw.id)}`, {
             method: "DELETE"
         });
 
-        showStatus("gatewayStatus", "Gateway deleted.", "good");
+        showStatus("gatewayStatus", "Gateway deleted from SBMS and TTN.", "good");
         await refreshAll();
         fillGatewayForm();
 
@@ -1771,7 +1764,7 @@ async function deleteSelectedBuildingDevice() {
         return;
     }
 
-    if (!confirm(`Delete device '${deviceId}'?`)) {
+    if (!confirm(`Delete device '${deviceId}' from SBMS and TTN? This removes its network registration. It must be explicitly approved again to re-enroll.`)) {
         return;
     }
 
@@ -1953,5 +1946,6 @@ function openClientAccessForSelectedScope() {
 document.addEventListener("DOMContentLoaded", refreshAll);
 </script>
 
+{% include 'workspace_end.html' %}
 </body>
 </html>

@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import hmac
 import json
+import mimetypes
 import os
 import re
 import secrets
@@ -90,8 +91,27 @@ async def lifespan(app: FastAPI):
     MAIN_EVENT_LOOP = asyncio.get_running_loop()
     from app.db.connection import run_migrations
     run_migrations()
-    task = asyncio.create_task(offline_watchdog())
+    if settings.PREVIEW_MODE:
+        from app.services.preview import preview_heartbeat, verify_preview_database
+        verify_preview_database()
+        task = asyncio.create_task(preview_heartbeat())
+    else:
+        task = asyncio.create_task(offline_watchdog())
+    from app.services.gateway_attempts import run_collector
+    gateway_task = asyncio.create_task(run_collector())
+    from app.services.ttn_setup import run_setup
+    setup_task = asyncio.create_task(run_setup())
     yield
+    setup_task.cancel()
+    try:
+        await setup_task
+    except asyncio.CancelledError:
+        pass
+    gateway_task.cancel()
+    try:
+        await gateway_task
+    except asyncio.CancelledError:
+        pass
     task.cancel()
     try:
         await task
@@ -122,10 +142,13 @@ UPLOAD_DIR = 'uploads'
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 app.mount('/uploads', StaticFiles(directory=UPLOAD_DIR), name='uploads')
 if os.path.isdir('static'):
+    # Windows registry MIME mappings can identify WOFF2 as text/plain.
+    # Serve the bundled fonts consistently on Windows and Linux.
+    mimetypes.add_type('font/woff2', '.woff2')
     app.mount('/static', StaticFiles(directory='static'), name='static')
 TTN_BASE = settings.TTN_BASE_URL.rstrip('/')
 APP_ID = settings.TTN_APP_ID
-API_KEY = settings.TTN_API_KEY
+API_KEY = ttn_client.api_key
 JOIN_EUI = settings.JOIN_EUI.upper()
 LORAWAN_APP_KEY = settings.LORAWAN_APP_KEY.upper()
 FREQUENCY_PLAN_ID = settings.LORAWAN_FREQUENCY_PLAN_ID
@@ -144,7 +167,7 @@ ALERT_EMAIL_PASSWORD = os.getenv('ALERT_EMAIL_PASSWORD', '')
 ALERT_EMAIL_TO = os.getenv('ALERT_EMAIL_TO', '')
 SMTP_SERVER = os.getenv('SMTP_SERVER', 'smtp.gmail.com')
 SMTP_PORT = int(os.getenv('SMTP_PORT', '587'))
-ADMIN_PASSWORD = os.getenv('ADMIN_PASSWORD', 'change-me')
+ADMIN_PASSWORD = os.getenv('ADMIN_PASSWORD', 'admin')
 ADMIN_EMAIL = os.getenv('ADMIN_EMAIL', 'admin@system.local').strip().lower()
 SESSION_TTL_SECONDS = int(os.getenv('SESSION_TTL_SECONDS', '28800'))
 PASSWORD_PBKDF2_ITERATIONS = int(os.getenv('PASSWORD_PBKDF2_ITERATIONS',
@@ -2279,7 +2302,7 @@ def generate_app_key() ->str:
 def validate_config() ->None:
     if not TTN_BASE or not APP_ID or not API_KEY:
         raise RuntimeError(
-            'TTN_BASE_URL, TTN_APP_ID, and TTN_API_KEY must be set in .env')
+            'Set TTN_BASE_URL, TTN_APP_ID, and TTN_GATEWAY_MANAGEMENT_API_KEY (or TTN_API_KEY) in .env')
     normalize_eui(JOIN_EUI, 16)
     normalize_eui(LORAWAN_APP_KEY, 32)
 
@@ -2821,6 +2844,8 @@ def sync_tb_attributes_from_profile(device_row, profile: dict, tb_device: (
     Create or find the ThingsBoard device and synchronize its
     profile-driven server attributes.
     """
+    if not settings.THINGSBOARD_ENABLED:
+        return {'status': 'disabled', 'attribute_count': 0}
     device = dict(device_row) if not isinstance(device_row, dict
         ) else device_row
     device_name = str(device.get('device_id') or '').strip()
@@ -2857,6 +2882,8 @@ def tb_send_attributes(device: dict, attributes: dict):
 
 
 def sync_tb_attributes_from_row(row):
+    if not settings.THINGSBOARD_ENABLED:
+        return None
     tb_device = tb_get_or_create_device(row['device_id'], row['node_type'])
     tb_send_attributes(tb_device, {'building': row['building'], 'floor':
         row['floor'], 'room': row['room'], 'label': row['label'],
@@ -3266,6 +3293,12 @@ def read_tb_latest_telemetry(device_id: str, profile: (dict | None)=None):
     Passing profile is optional to preserve compatibility with
     existing callers.
     """
+    if settings.PREVIEW_MODE or not settings.THINGSBOARD_ENABLED:
+        conn = db()
+        try:
+            return get_local_latest_telemetry(conn, device_id) or {}
+        finally:
+            conn.close()
     clean_device_id = str(device_id or '').strip()
     telemetry = {'alarm_active': False, 'alarm_message': 'OK',
         'last_seen_ts': None, 'last_seen_iso': None,
@@ -4092,8 +4125,16 @@ def apply_device_label_uplink(conn, device: dict, frm_payload) -> dict:
     The nickname is cosmetic: identity stays the DevEUI, and nothing about
     routing, placement or telemetry depends on it. It exists so a person
     looking at the discovery inbox can tell which physical box is which.
+    A name explicitly saved on the website takes precedence over this uplink.
     """
     device_id = device.get('device_id')
+    # A website name belongs to the operator. Periodic firmware nickname
+    # announcements must not silently undo it, even with an older snapshot.
+    saved = conn.execute('SELECT label, label_locked FROM devices WHERE device_id = ?',
+                         (device_id,)).fetchone()
+    if saved and saved['label_locked']:
+        return {'status': 'label_unchanged', 'device_id': device_id,
+            'label': saved['label'], 'telemetry_stored': False, 'thingsboard_sent': False}
     label = parse_label_uplink(frm_payload)
     if not label:
         logger.info(
@@ -4108,10 +4149,15 @@ def apply_device_label_uplink(conn, device: dict, frm_payload) -> dict:
             'label': label, 'telemetry_stored': False,
             'thingsboard_sent': False}
 
-    conn.execute(
+    changed = conn.execute(
         'UPDATE devices SET label = ?, updated_at = CURRENT_TIMESTAMP'
-        ' WHERE device_id = ?', (label, device_id))
+        ' WHERE device_id = ? AND label_locked = 0', (label, device_id))
     conn.commit()
+    if not changed.rowcount:
+        current = conn.execute('SELECT label FROM devices WHERE device_id = ?', (device_id,)).fetchone()
+        return {'status': 'label_unchanged', 'device_id': device_id,
+            'label': current['label'] if current else previous,
+            'telemetry_stored': False, 'thingsboard_sent': False}
     try:
         log_audit_event(conn, action='device_label_from_uplink',
             target_type='device', target_id=device_id, actor='lora',
@@ -4372,9 +4418,20 @@ def load_device_profile_context_for_webhook(conn: sqlite3.Connection,
         )
     else:
         device = dict(device_row)
+        clean_device_id = device['device_id']
         try:
-            conn.execute("UPDATE devices SET status = 'online', last_seen = CURRENT_TIMESTAMP WHERE device_id = ?", (clean_device_id,))
-            conn.commit()
+            if raw_envelope and raw_envelope.get('uplink_message'):
+                conn.execute("UPDATE devices SET status='online',last_seen=CURRENT_TIMESTAMP,ttn_device_id=? WHERE device_id=?",
+                             (str(end_device_ids.get('device_id') or clean_device_id), clean_device_id))
+                conn.execute("""UPDATE alarm_history SET resolved=1,resolved_by='system',resolved_at=CURRENT_TIMESTAMP,
+                    resolved_reason='Device telemetry resumed' WHERE device_id=? AND alarm_type='SYSTEM_OFFLINE' AND resolved=0""",
+                    (clean_device_id,))
+                latest = conn.execute("SELECT alarm_message FROM device_latest_telemetry WHERE device_id=?", (clean_device_id,)).fetchone()
+                if latest and 'OFFLINE' in str(latest['alarm_message'] or '').split(', '):
+                    remaining = [part for part in str(latest['alarm_message']).split(', ') if part != 'OFFLINE']
+                    conn.execute("UPDATE device_latest_telemetry SET alarm_active=?,alarm_message=? WHERE device_id=?",
+                                 (int(bool(remaining)), ', '.join(remaining) if remaining else 'OK', clean_device_id))
+                conn.commit()
         except Exception:
             pass
 
@@ -4583,6 +4640,28 @@ def validate_decoded_payload_against_profile(profile: dict, decoded_payload):
         field for field in fields if str(field.get('field_key') or '').strip()}
     normalized_payload = {str(key).strip().lower(): value for key, value in
         decoded_payload.items()}
+
+    # TTN's Cayenne formatter emits GPS as an object, unlike scalar channels.
+    # Flatten only its three known numeric components for profile validation,
+    # telemetry storage and field learning. Do not admit arbitrary nested data.
+    for raw_key, raw_val in list(normalized_payload.items()):
+        if not re.fullmatch(r'gps_\d+', raw_key) or not isinstance(raw_val, dict):
+            continue
+        coordinates = {}
+        for component, bounds in (
+            ('latitude', (-90, 90)), ('longitude', (-180, 180)),
+            ('altitude', (-83886.08, 83886.07)),
+        ):
+            value = raw_val.get(component)
+            if (isinstance(value, bool) or not isinstance(value, (int, float))
+                    or not bounds[0] <= value <= bounds[1]):
+                break
+            coordinates[component] = value
+        else:
+            channel = raw_key.split('_')[1]
+            for component, value in coordinates.items():
+                normalized_payload.setdefault(f'{component}_{channel}', value)
+            del normalized_payload[raw_key]
 
     # Recognize Cayenne LPP dynamic channels (e.g. temperature_1 -> temperature)
     cayenne_channel_fields = {}
@@ -5300,8 +5379,34 @@ def process_ttn_webhook_background(data: dict):
         if decoded_payload is None:
             decoded_payload = {}
         conn = db()
+        from app.services.join_enrollment import mark_online, uplink_is_blocked
+
+        envelope_dev_eui = str(end_device_ids.get('dev_eui') or '').strip()
+        if uplink_is_blocked(conn, device_id, envelope_dev_eui):
+            return {'status': 'rejected_enrollment_not_approved', 'device_id': device_id,
+                'telemetry_stored': False, 'thingsboard_sent': False}
+        if conn.execute("SELECT 1 FROM devices WHERE device_id=? AND transport='ble'", (device_id,)).fetchone():
+            raise HTTPException(409, 'BLE sensors receive telemetry only through their assigned bridge')
+        # A trusted application uplink proves network admission independently
+        # of sensor-profile validity. Prefer the stable DevEUI so a renamed
+        # TTN device still updates its original enrollment candidate.
+        if uplink_message:
+            mark_online(conn, device_id, envelope_dev_eui)
         context = load_device_profile_context_for_webhook(conn, device_id, raw_envelope=data)
         device = context['device']
+        relay_sample = None
+        from app.services.ble_relay import DATA_PORT, HEARTBEAT_PORT, VERSION, require_bridge, route_sample
+        if uplink_message.get('f_port') == HEARTBEAT_PORT:
+            import base64
+            require_bridge(conn, device['device_id'])
+            if uplink_message.get('frm_payload') != base64.b64encode(bytes([VERSION])).decode('ascii'):
+                raise HTTPException(422, 'Invalid BLE bridge heartbeat')
+            return {'status': 'ble_bridge_online', 'device_id': device['device_id'], 'telemetry_stored': False}
+        if uplink_message.get('f_port') == DATA_PORT:
+            sensor, decoded_payload, relay_sample = route_sample(
+                conn, device['device_id'], uplink_message.get('frm_payload'))
+            context = load_device_profile_context_for_webhook(conn, sensor['device_id'])
+            device = context['device']
 
         # A nickname uplink carries no telemetry: it exists so an installer can
         # tell fifty identical boards apart. Cayenne cannot decode it, so it
@@ -5357,6 +5462,11 @@ def process_ttn_webhook_background(data: dict):
         telemetry['node_type'] = node_type
         telemetry = enrich_battery_telemetry(telemetry)
         telemetry = enrich_signal_telemetry(data, telemetry)
+        if relay_sample is not None:
+            telemetry.update(transport='ble', ble_sensor_id=relay_sample.sensor_id,
+                bridge_device_id=str(end_device_ids.get('device_id') or ''),
+                ble_rssi=relay_sample.rssi, sample_age_seconds=relay_sample.age_seconds,
+                ble_sequence=relay_sample.sequence)
         # Single source of truth: whether a device is commissioned decides
         # whether alarms fire at all, so it must not drift from the definition
         # the UI and the acceptance tooling use.
@@ -5495,19 +5605,20 @@ def process_ttn_webhook_background(data: dict):
         thingsboard_error = None
         thingsboard_device_status = None
         thingsboard_attribute_status = None
-        try:
-            tb_ensure_result = ensure_tb_device_from_profile(device_name=
-                device_id, profile=profile)
-            tb_device = tb_ensure_result['device']
-            thingsboard_device_status = tb_ensure_result['status']
-            tb_attribute_result = sync_tb_attributes_from_profile(device_row
-                =device, profile=profile, tb_device=tb_device)
-            thingsboard_attribute_status = tb_attribute_result['status']
-            tb_send_telemetry(tb_device, telemetry)
-            thingsboard_sent = True
-        except Exception as exc:
-            thingsboard_error = str(exc)
-            logger.error('Profile-driven ThingsBoard forwarding failed: %s', exc)
+        if settings.THINGSBOARD_ENABLED:
+            try:
+                tb_ensure_result = ensure_tb_device_from_profile(device_name=
+                    device_id, profile=profile)
+                tb_device = tb_ensure_result['device']
+                thingsboard_device_status = tb_ensure_result['status']
+                tb_attribute_result = sync_tb_attributes_from_profile(device_row
+                    =device, profile=profile, tb_device=tb_device)
+                thingsboard_attribute_status = tb_attribute_result['status']
+                tb_send_telemetry(tb_device, telemetry)
+                thingsboard_sent = True
+            except Exception as exc:
+                thingsboard_error = str(exc)
+                logger.error('Profile-driven ThingsBoard forwarding failed: %s', exc)
         email_alarms = []
         for message in (newly_triggered_profile_messages + newly_triggered_system_alarms):
             if message and message not in email_alarms:
@@ -5516,8 +5627,10 @@ def process_ttn_webhook_background(data: dict):
             logger.info(f'NEW ALARM for {device_id}: {email_alarms}')
             send_alarm_email(device_id=device_id, node_type=node_type, room
                 =device['room'], alarms=email_alarms, telemetry=telemetry)
-        return {'status': 'ok_profile_validated' if thingsboard_sent else
+        return {'status': 'ok_profile_validated' if (thingsboard_sent or
+            not settings.THINGSBOARD_ENABLED) else
             'ok_profile_validated_thingsboard_failed', **response_base,
+            'thingsboard_enabled': settings.THINGSBOARD_ENABLED,
             'thingsboard_sent': thingsboard_sent, 'thingsboard_profile':
             profile['tb_device_profile_name'], 'thingsboard_device_status':
             thingsboard_device_status, 'thingsboard_attribute_status':
@@ -5546,6 +5659,7 @@ from app.routers.admin import router as admin_router
 from app.routers.alarms import router as alarms_router
 from app.routers.audit import router as audit_router
 from app.routers.auth import router as auth_router
+from app.routers.ble_bridges import router as ble_bridges_router
 from app.routers.client_portal import router as client_portal_router
 from app.routers.clients import router as clients_router
 from app.routers.devices import router as devices_router
@@ -5562,6 +5676,7 @@ from app.routers.webhooks import router as webhooks_router
 from app.routers.ws import router as ws_router
 
 app.include_router(auth_router)
+app.include_router(ble_bridges_router)
 app.include_router(clients_router)
 app.include_router(hierarchy_router)
 app.include_router(devices_router)
@@ -5585,40 +5700,29 @@ def check_offline_devices(conn: sqlite3.Connection, now: datetime | None = None)
     if now is None:
         now = datetime.now(timezone.utc)
     cursor = conn.cursor()
-    cursor.execute("""
-        SELECT
-            t.device_id,
-            t.updated_at,
-            t.alarm_active,
-            t.alarm_message,
-            d.client_id,
-            d.site_id,
-            d.building_id,
-            d.floor_id,
-            d.node_type,
-            d.building,
-            d.floor,
-            d.room
-        FROM device_latest_telemetry t
-        LEFT JOIN devices d ON t.device_id = d.device_id
-        WHERE d.is_placed = 1
-          AND d.floor_id IS NOT NULL
-    """)
+    cursor.execute("""SELECT d.*,t.updated_at AS telemetry_updated_at,t.alarm_message
+        FROM devices d LEFT JOIN device_latest_telemetry t ON t.device_id=d.device_id""")
     rows = cursor.fetchall()
     for row in rows:
         device_id = row["device_id"]
-        updated_at_str = row["updated_at"]
-        if not updated_at_str:
-            continue
-        updated_at = parse_datetime_safe(updated_at_str)
-        if not updated_at:
-            continue
-
-        if now - updated_at > timedelta(hours=24):
-            if row["alarm_message"] != "OFFLINE":
+        state = build_device_state(dict(row), now=now,
+            stale_after_seconds=settings.DEVICE_STALE_AFTER_SECONDS,
+            offline_after_seconds=settings.DEVICE_OFFLINE_AFTER_SECONDS)
+        if row['status'] != state['connection_state']:
+            cursor.execute("UPDATE devices SET status=? WHERE device_id=?", (state['connection_state'], device_id))
+            schedule_broadcast({'type': 'DEVICE_STATUS', 'device_id': device_id, **state},
+                client_id=row['client_id'],site_id=row['site_id'],building_id=row['building_id'],floor_id=row['floor_id'])
+        if state['commissioned'] and state['connection_state'] == 'offline':
+            if not conn.execute("SELECT 1 FROM alarm_history WHERE device_id=? AND alarm_type='SYSTEM_OFFLINE' AND resolved=0", (device_id,)).fetchone():
+                seconds = state['offline_after_seconds']
+                duration = f"{seconds // 3600} hours" if seconds % 3600 == 0 else f"{seconds} seconds"
+                previous = str(row['alarm_message'] or '')
+                messages = [part for part in previous.split(', ') if part and part not in {'OK', 'NORMAL', 'OFFLINE'}]
+                alarm_message = ', '.join([*messages, 'OFFLINE'])
                 cursor.execute(
-                    "UPDATE device_latest_telemetry SET alarm_active=1, alarm_message='OFFLINE' WHERE device_id=?",
-                    (device_id,),
+                    """INSERT INTO device_latest_telemetry(device_id,alarm_active,alarm_message,updated_at) VALUES (?,1,?,NULL)
+                        ON CONFLICT(device_id) DO UPDATE SET alarm_active=1,alarm_message=excluded.alarm_message""",
+                    (device_id, alarm_message),
                 )
                 cursor.execute(
                     """
@@ -5632,13 +5736,13 @@ def check_offline_devices(conn: sqlite3.Connection, now: datetime | None = None)
                         row["floor"],
                         row["room"],
                         "SYSTEM_OFFLINE",
-                        "Device has not sent data in 24 hours.",
+                        f"Device has not sent an uplink in {duration}.",
                     ),
                 )
                 alert_msg = {
                     "type": "ALARM",
                     "device_id": device_id,
-                    "message": "Device Offline (No data in 24h)",
+                    "message": f"Device Offline (No uplink in {duration})",
                     "timestamp": now.strftime("%Y-%m-%d %H:%M:%S"),
                 }
                 schedule_broadcast(
@@ -5648,6 +5752,15 @@ def check_offline_devices(conn: sqlite3.Connection, now: datetime | None = None)
                     building_id=row["building_id"],
                     floor_id=row["floor_id"],
                 )
+        elif state['connection_state'] in {'online', 'stale'}:
+            cursor.execute("""UPDATE alarm_history SET resolved=1,resolved_by='system',resolved_at=CURRENT_TIMESTAMP,
+                resolved_reason='Device connectivity restored' WHERE device_id=? AND alarm_type='SYSTEM_OFFLINE' AND resolved=0""",
+                (device_id,))
+            previous = str(row['alarm_message'] or '')
+            if 'OFFLINE' in previous.split(', '):
+                messages = [part for part in previous.split(', ') if part != 'OFFLINE']
+                cursor.execute("UPDATE device_latest_telemetry SET alarm_active=?,alarm_message=? WHERE device_id=?",
+                    (int(bool(messages)), ', '.join(messages) if messages else 'OK', device_id))
     conn.commit()
 
 
@@ -5659,7 +5772,7 @@ def purge_old_telemetry(conn: sqlite3.Connection):
         logger.error("Failed to purge old telemetry: %s", e)
 
 
-def run_offline_scan():
+def run_offline_scan(*, maintenance: bool = True):
     """
     One watchdog pass, executed entirely on a worker thread.
 
@@ -5670,8 +5783,9 @@ def run_offline_scan():
     conn = get_db_connection()
     try:
         check_offline_devices(conn)
-        cleanup_expired_sessions(conn)
-        purge_old_telemetry(conn)
+        if maintenance:
+            cleanup_expired_sessions(conn)
+            purge_old_telemetry(conn)
     finally:
         # Previously outside a finally, so every failed scan leaked a
         # connection -- once every 300s, for the life of the process.
@@ -5679,12 +5793,14 @@ def run_offline_scan():
 
 
 async def offline_watchdog():
+    scans = 0
     while True:
         try:
             # Off the event loop: the scan is blocking sqlite work.
-            await asyncio.to_thread(run_offline_scan)
+            await asyncio.to_thread(run_offline_scan, maintenance=scans % 10 == 0)
         except Exception as e:
             logger.error("Watchdog error: %s", e)
-        await asyncio.sleep(300)
+        scans += 1
+        await asyncio.sleep(30)
 
 

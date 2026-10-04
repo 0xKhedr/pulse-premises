@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Intermediate gateways | Smart Building</title>
+<link rel="stylesheet" href="/static/bright_theme.css"><link rel="stylesheet" href="/static/workspace.css?v=8">
+<link rel="stylesheet" href="/static/ble_bridges.css"></head>
+{% set workspace_title = 'Intermediate gateways' %}{% set workspace_nav = '/admin/ble-bridges' %}
+<body class="workspace">{% include 'workspace_start.html' %}
+<section class="header"><p class="eyebrow">BLE sensor network</p><h1>Intermediate gateways</h1>
+<p>Connect BLE sensors through a LilyGO bridge. Each sensor keeps its own readings, floor placement and alarms.</p></section>
+<div class="ble-path" aria-label="Sensor connection path"><span>BLE environment sensor</span><b aria-hidden="true">→</b><span>LilyGO bridge</span><b aria-hidden="true">→</b><span>LoRaWAN gateway</span><b aria-hidden="true">→</b><span>Smart Building</span></div>
+<p id="bleMessage" role="status" aria-live="polite"></p>
+<div id="bleSetup" class="card" hidden><h2>Configure BLE authentication</h2><p>Generate the building's BLE credentials with the firmware setup tool and use the same key on the platform server. Both firmware folders include setup instructions.</p></div>
+<div class="ble-panels">
+<section class="card"><h2>Add an intermediate gateway</h2><p>Flash the BLE gateway firmware and approve its LoRaWAN join in Devices. Then select that node here.</p>
+<form id="bridgeForm"><label for="bridgeDevice">LoRaWAN node</label><select id="bridgeDevice" required></select><button type="submit">Enable as BLE bridge</button></form></section>
+<section class="card"><h2>Register a sensor</h2><p>Authenticated sensors appear automatically after their first forwarded sample. Register one now to give it a name before installation.</p>
+<form id="sensorForm"><label for="sensorBridge">Intermediate gateway</label><select id="sensorBridge" required></select>
+<label for="sensorId">Sensor ID</label><input id="sensorId" required pattern="[0-9A-Fa-f]{12}" maxlength="12" placeholder="12 hex digits from USB Serial">
+<label for="sensorLabel">Name</label><input id="sensorLabel" maxlength="48" placeholder="Optional, e.g. Office 308 environment">
+<button type="submit">Register sensor</button></form></section></div>
+<section class="card"><div class="section-heading"><h2>Intermediate gateways</h2><button id="bleRefresh" type="button" class="secondary">Refresh</button></div>
+<div class="table-wrap"><table><thead><tr><th>Name</th><th>LoRaWAN identity</th><th>Status</th><th>Linked sensors</th><th>Management</th></tr></thead><tbody id="bleBridges"></tbody></table></div>
+<p id="bleBridgesEmpty" hidden>No intermediate gateways yet. Enable a joined LilyGO node above.</p></section>
+<section class="card"><h2>BLE sensor routes</h2>
+<p>Place bridges and sensors in the same client using <a href="/node-placement-editor">Node placement</a>. Change sensor names, profiles and alarms in <a href="/device-capabilities-manager">Devices</a>.</p>
+<div class="table-wrap"><table><thead><tr><th>Sensor</th><th>Status</th><th>Intermediate gateway</th><th>BLE signal</th><th>Last sample</th><th>Reception</th><th>Management</th></tr></thead><tbody id="bleSensors"></tbody></table></div>
+<p id="bleEmpty" hidden>No BLE sensors yet. Power a configured sensor near an enabled bridge and wait for its next LoRaWAN uplink.</p></section>
+<script src="/static/ble_bridges.js" defer></script>
+{% include 'workspace_end.html' %}</body></html>

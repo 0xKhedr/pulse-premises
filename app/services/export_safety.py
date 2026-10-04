@@ -11,6 +11,7 @@ SECRET_KEY_PARTS = (
     "root_key",
     "secret",
     "token",
+    "relay_key",
 )
 
 

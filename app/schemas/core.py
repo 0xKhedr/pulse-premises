@@ -1,6 +1,39 @@
 from __future__ import annotations
 
-from pydantic import BaseModel
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class DeviceProfileAssignment(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    profile_id: int = Field(gt=0, strict=True)
+
+
+class DevicePresentationUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    label: str | None = Field(default=None, max_length=48)
+    map_icon: Literal[
+        "auto", "sensor", "thermometer", "humidity", "energy", "shield",
+        "occupancy", "water", "meter", "light", "door", "solar",
+    ] | None = None
+
+
+class DeviceDownlinkRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    f_port: int = Field(default=1, ge=1, le=223, strict=True)
+    payload: str = Field(min_length=1, max_length=4096)
+    encoding: Literal["text", "hex", "base64"] = "text"
+    confirmed: bool = Field(default=False, strict=True)
+
+
+class DeviceSendRateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    send_interval_seconds: int = Field(ge=30, le=86400, strict=True)
 
 
 class Device(BaseModel):
