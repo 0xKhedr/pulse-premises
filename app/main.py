@@ -5385,6 +5385,8 @@ def process_ttn_webhook_background(data: dict):
         if uplink_is_blocked(conn, device_id, envelope_dev_eui):
             return {'status': 'rejected_enrollment_not_approved', 'device_id': device_id,
                 'telemetry_stored': False, 'thingsboard_sent': False}
+        if conn.execute("SELECT 1 FROM devices WHERE device_id=? AND transport='ble'", (device_id,)).fetchone():
+            raise HTTPException(409, 'BLE sensors receive telemetry only through their assigned bridge')
         # A trusted application uplink proves network admission independently
         # of sensor-profile validity. Prefer the stable DevEUI so a renamed
         # TTN device still updates its original enrollment candidate.
@@ -5392,6 +5394,19 @@ def process_ttn_webhook_background(data: dict):
             mark_online(conn, device_id, envelope_dev_eui)
         context = load_device_profile_context_for_webhook(conn, device_id, raw_envelope=data)
         device = context['device']
+        relay_sample = None
+        from app.services.ble_relay import DATA_PORT, HEARTBEAT_PORT, VERSION, require_bridge, route_sample
+        if uplink_message.get('f_port') == HEARTBEAT_PORT:
+            import base64
+            require_bridge(conn, device['device_id'])
+            if uplink_message.get('frm_payload') != base64.b64encode(bytes([VERSION])).decode('ascii'):
+                raise HTTPException(422, 'Invalid BLE bridge heartbeat')
+            return {'status': 'ble_bridge_online', 'device_id': device['device_id'], 'telemetry_stored': False}
+        if uplink_message.get('f_port') == DATA_PORT:
+            sensor, decoded_payload, relay_sample = route_sample(
+                conn, device['device_id'], uplink_message.get('frm_payload'))
+            context = load_device_profile_context_for_webhook(conn, sensor['device_id'])
+            device = context['device']
 
         # A nickname uplink carries no telemetry: it exists so an installer can
         # tell fifty identical boards apart. Cayenne cannot decode it, so it
@@ -5447,6 +5462,11 @@ def process_ttn_webhook_background(data: dict):
         telemetry['node_type'] = node_type
         telemetry = enrich_battery_telemetry(telemetry)
         telemetry = enrich_signal_telemetry(data, telemetry)
+        if relay_sample is not None:
+            telemetry.update(transport='ble', ble_sensor_id=relay_sample.sensor_id,
+                bridge_device_id=str(end_device_ids.get('device_id') or ''),
+                ble_rssi=relay_sample.rssi, sample_age_seconds=relay_sample.age_seconds,
+                ble_sequence=relay_sample.sequence)
         # Single source of truth: whether a device is commissioned decides
         # whether alarms fire at all, so it must not drift from the definition
         # the UI and the acceptance tooling use.
@@ -5639,6 +5659,7 @@ from app.routers.admin import router as admin_router
 from app.routers.alarms import router as alarms_router
 from app.routers.audit import router as audit_router
 from app.routers.auth import router as auth_router
+from app.routers.ble_bridges import router as ble_bridges_router
 from app.routers.client_portal import router as client_portal_router
 from app.routers.clients import router as clients_router
 from app.routers.devices import router as devices_router
@@ -5655,6 +5676,7 @@ from app.routers.webhooks import router as webhooks_router
 from app.routers.ws import router as ws_router
 
 app.include_router(auth_router)
+app.include_router(ble_bridges_router)
 app.include_router(clients_router)
 app.include_router(hierarchy_router)
 app.include_router(devices_router)

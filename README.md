@@ -141,6 +141,19 @@ Set `COOKIE_SECURE=true` for any deployment served over HTTPS.
 - API docs: `/docs`
 - Readiness check: `/healthz`
 
+### BLE sensors and intermediate gateways
+
+The platform supports **BLE environment sensors -> LilyGO BLE/LoRaWAN bridges ->
+existing LoRaWAN gateway -> TTN -> SBMS**. Open **Intermediate gateways** at
+`/admin/ble-bridges` to enable joined bridge nodes and manage each sensor's route.
+Sensors appear as separate devices with their own floor placement, profiles,
+readings and alarms. Use the same generated `BLE_RELAY_KEY` on both firmware
+roles and the platform server; existing direct LoRaWAN nodes remain supported.
+
+Build and commissioning instructions:
+[BLE gateway firmware](firmware/lilygo_ble_gateway/README.md) and
+[BLE environment firmware](firmware/lilygo_environment_ble_node/README.md).
+
 Floor-map device labels are compact and truncate with an ellipsis. Hover or
 keyboard-focus a marker to see its full name, readings, last seen time and
 other device details. Offline devices are red, devices with active alarms or

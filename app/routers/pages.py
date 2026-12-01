@@ -42,6 +42,11 @@ def gateway_monitor(request: Request):
     return templates.TemplateResponse(request, "gateway_monitor.html", {})
 
 
+@router.get("/admin/ble-bridges", response_class=HTMLResponse)
+def ble_bridges_page(request: Request):
+    return templates.TemplateResponse(request, "ble_bridges_page.html", {})
+
+
 @router.get("/admin/gateway-placement", response_class=HTMLResponse)
 def gateway_placement_editor(request: Request):
     return templates.TemplateResponse(request, "gateway_placement_editor.html", {})

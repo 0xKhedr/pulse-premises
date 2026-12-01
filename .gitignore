@@ -42,4 +42,6 @@ uploads/*
 # Compiled firmware. Reproducible from the sketch with tools/node_firmware.sh.
 build/
 node_modules
+**/ble_network_key.h
+firmware/lilygo_ble_gateway/lorawan_credentials.h
 /client

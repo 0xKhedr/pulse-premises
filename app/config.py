@@ -25,6 +25,8 @@ class Settings(BaseSettings):
     LORAWAN_VERSION: str = "MAC_V1_0_3"
     LORAWAN_PHY_VERSION: str = "PHY_V1_0_3_REV_A"
     TTN_WEBHOOK_SECRET: str = ""
+    # Shared BLE advertisement authentication key, 32 bytes as 64 hex digits.
+    BLE_RELAY_KEY: str = ""
     # The address the LoRaWAN cluster uses to identify its own Join, Network
     # and Application servers when a device is registered. On TTN's cloud this
     # is the same host the API is reached at, so leaving this blank derives it

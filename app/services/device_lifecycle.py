@@ -22,6 +22,11 @@ def remove_device(conn, device_id: str, dev_eui: str, actor: str) -> dict:
         ORDER BY CASE WHEN device_id=? THEN 0 ELSE 1 END LIMIT 1""",
         (device_id, dev_eui, dev_eui, device_id)).fetchone()
     local_id = local["device_id"] if local else device_id
+    if local and local["transport"] == "ble":
+        from app.services.ble_relay import remove_sensor
+        return remove_sensor(conn, dict(local), actor)
+    if conn.execute("SELECT 1 FROM ble_sensor_links WHERE bridge_device_id=?", (local_id,)).fetchone():
+        raise HTTPException(409, "Reassign or remove the bridge's BLE sensors before deleting it")
     expected_eui = str((local["dev_eui"] if local else dev_eui) or "").upper()
     remote_id = (local["ttn_device_id"] if local else None) or device_id
     conn.execute("BEGIN IMMEDIATE")

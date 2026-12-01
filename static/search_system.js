@@ -13,6 +13,7 @@ document.addEventListener('DOMContentLoaded', () => {
         ['Overview', 'Portfolio connectivity and next actions', '/admin', 'dashboard home'],
         ['Live floor', 'Rooms, devices and live telemetry on your floor maps', '/floor-live-view', 'sensors map readings'],
         ['Gateway monitor', 'Review gateway connectivity and uplinks', '/gateway-monitor', 'network offline'],
+        ['Intermediate gateways', 'Manage BLE sensors and LilyGO LoRaWAN bridges', '/admin/ble-bridges', 'bluetooth relay sensor routes'],
         ['Alarm center', 'Review, acknowledge and resolve alarm events', '/admin/alarms', 'alerts warnings'],
         ['Alarm settings', 'Manage recipients and notification templates', '/alarm-settings-page', 'email notifications'],
         ['Buildings & assets', 'Manage clients, sites, buildings, floors and rooms', '/admin/setup', 'estate hierarchy setup'],

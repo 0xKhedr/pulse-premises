@@ -71,6 +71,7 @@ def main() -> int:
         for sketch in (
             "lilygo_cayenne_lpp_node",
             "lilygo_environment_lpp_node",
+            "lilygo_ble_gateway",
             "lilygo_epaper_node",
             "lilygo_gps_lpp_node",
             "lilygo_sr04_lpp_node",

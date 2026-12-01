@@ -92,7 +92,8 @@ def assign_device_profile(device_id: str, profile_id: int, actor: str) -> dict:
     # A failure is visible and retryable; it must never look like a full success.
     formatter_synced = False
     try:
-        set_device_formatter_from_profile(device_id=device_id, profile=profile)
+        if device.get("transport") != "ble":
+            set_device_formatter_from_profile(device_id=device_id, profile=profile)
         formatter_synced = mark_formatter_synced(device_id, profile)
         if formatter_synced:
             updated["configuration_status"] = "applied"

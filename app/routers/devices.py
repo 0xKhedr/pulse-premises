@@ -36,7 +36,12 @@ from app.main import (
     set_device_formatter,
     set_device_formatter_from_profile,
 )
-from app.schemas.core import DeviceDownlinkRequest, DevicePresentationUpdate, DeviceProfileAssignment, DeviceSendRateRequest
+from app.schemas.core import (
+    DeviceDownlinkRequest,
+    DevicePresentationUpdate,
+    DeviceProfileAssignment,
+    DeviceSendRateRequest,
+)
 from app.services.device_label import sanitize_label
 from app.services.device_lifecycle import remove_device
 from app.services.device_profiles import assign_device_profile, mark_formatter_synced
@@ -60,7 +65,7 @@ def update_device_presentation(device_id: str, data: DevicePresentationUpdate, r
     if "label" in data.model_fields_set:
         label = sanitize_label(data.label)
         if not label:
-            raise HTTPException(status_code=422, detail="Use 1–48 characters: letters, numbers, spaces, _ . - / #")
+            raise HTTPException(status_code=422, detail="Use 1-48 characters: letters, numbers, spaces, _ . - / #")
         changes.update(label=label, label_locked=1)
     if "map_icon" in data.model_fields_set:
         if data.map_icon is None:
@@ -995,7 +1000,7 @@ def delete_device(device_id: str, request: Request):
         actor = str(user.get("email") or user.get("id") or "admin")
         result = remove_device(conn, device_id, device["dev_eui"] or "", actor)
         log_audit_event(conn, action="delete_device", actor=actor, target_type="device",
-                        target_id=device_id, details={"ttn_deleted": True, "dev_eui": device["dev_eui"]})
+                        target_id=device_id, details={"ttn_deleted": result.get("ttn_deleted", False), "dev_eui": device["dev_eui"]})
         return result
     finally:
         conn.close()
