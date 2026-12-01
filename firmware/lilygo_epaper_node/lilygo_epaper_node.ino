@@ -3,6 +3,7 @@
  * Waveshare 4.2-inch (B), 400x300 black/white/red. See README.md for wiring,
  * panel selection, libraries, commissioning, and the downlink protocol.
  * Class A: an unconfirmed poll opens RX1/RX2 about every 60 seconds.
+ * ESP32 deep-sleeps between polls; the onboard OLED is always off.
  * No sensor is required. Wi-Fi is used only by the naming/OTAA setup portal.
  */
 
@@ -13,8 +14,9 @@
 #include <SPI.h>
 #include <Wire.h>
 #include <esp_mac.h>
+#include <esp_sleep.h>
+#include <sys/time.h>
 #include <Adafruit_GFX.h>
-#include <Adafruit_SSD1306.h>
 #include <Preferences.h>
 #include <WebServer.h>
 
@@ -24,6 +26,8 @@
 #include "EpaperConfig.h"
 #include "DisplayMessage.h"
 #include "EpaperLayout.h"
+#include "EpaperSleep.h"
+#include "LmicSleepSession.h"
 #include "guc_logo_80x80_3c_gray.h"
 
 #if !defined(CFG_eu868) || !defined(CFG_sx1276_radio)
@@ -106,7 +110,7 @@ static osjob_t sendjob;
 // about where it was mounted. A nickname fixes that for humans. It changes
 // nothing about identity -- the device is still addressed by its DevEUI.
 //
-// Set it over USB serial at 115200 baud, at any time, by typing:
+// Set it over USB serial at 115200 baud while awake, by typing:
 //
 //     nick display_floor3_308
 //
@@ -123,7 +127,7 @@ static osjob_t sendjob;
 // The cloud ignores an unchanged one, so this costs nothing but airtime.
 #define NICKNAME_REFRESH_UPLINKS 60
 
-// Length of the generated access-point password shown on the OLED. WPA2
+// Length of the generated access-point password shown on e-paper/Serial. WPA2
 // requires at least 8 characters.
 #define PROVISION_PASSWORD_LENGTH 8
 
@@ -141,36 +145,26 @@ static uint16_t uplinksSinceNickname = 0;
 static DownlinkObserver downlinkObserver;
 static bool downlinkLogPending = false;
 
-// ------------------------------------------------------------------------------
-// ONBOARD OLED (SSD1306 128x64 over I2C)
-// ------------------------------------------------------------------------------
-// Set to 0 to compile the display out entirely.
-#define ENABLE_OLED 1
+// Application time includes RTC-measured deep sleep; millis() alone restarts.
+static uint32_t uptimeBaseMs = 0;
+static uint32_t uptimeMs() { return uptimeBaseMs + millis(); }
+static bool resumedFromSleep = false;
+static bool sendScheduled = false;
+static uint32_t nextUplinkAt = 0;
+static uint32_t epaperNotBefore = 0;
+static bool setupRefreshWaiting = false;
 
-#define OLED_WIDTH   128
-#define OLED_HEIGHT   64
-#define OLED_ADDRESS 0x3C  // Standard address for the TTGO onboard SSD1306
-// Prefixed, because the board variant defines OLED_SDA/OLED_SCL itself and
-// redefining those produces a warning and depends on include order. The V2.1
-// variant happens to agree with these values; the V1 variant uses 4 and 15.
-#define SBMS_I2C_SDA  21
-#define SBMS_I2C_SCL  22
-#define OLED_RESET     -1  // No dedicated reset line on this board
-
-// Shared with the e-paper footer even when the onboard OLED is disabled.
-static const char *joinState = "BOOTING";
-
-#if ENABLE_OLED
-Adafruit_SSD1306 display(OLED_WIDTH, OLED_HEIGHT, &Wire, OLED_RESET);
-static bool oledReady = false;
-
-// Snapshot of what the screen should show. Written from the LMIC callbacks and
-// from do_send(), which must stay fast -- rendering happens later, in loop().
-static char     devEuiText[17] = "................";
-static uint32_t uplinkCount    = 0;
-static uint16_t lastPayloadLen = 0;
-static bool     displayDirty   = true;
-#endif
+// Never render on the onboard OLED. Send DISPLAYOFF once to blank any image
+// left by older firmware, then release the I2C controller.
+static void turnOffOnboardOled() {
+    Wire.begin(21, 22);
+    Wire.setTimeOut(50);
+    Wire.beginTransmission(0x3C);
+    Wire.write(uint8_t(0x00));
+    Wire.write(uint8_t(0xAE));
+    Wire.endTransmission();
+    Wire.end();
+}
 
 // Class A application data is available when EV_TXCOMPLETE closes RX1/RX2.
 // ACK-only/MAC-only frames have no application port and are not messages.
@@ -180,9 +174,6 @@ static void captureApplicationDownlink() {
     if (!downlinkObserver.capture(LMIC.frame[LMIC.dataBeg - 1],
                                   LMIC.frame + LMIC.dataBeg, LMIC.dataLen)) return;
     downlinkLogPending = true;
-#if ENABLE_OLED
-    displayDirty = true;
-#endif
 }
 
 static void logObservedDownlink() {
@@ -202,24 +193,17 @@ static void logObservedDownlink() {
     Serial.println();
 }
 
-// Keep each LMIC timer below the signed tick rollover limit, even at 24 hours.
-// A single sec2osticks(86400) can overflow a 32-bit ostime_t.
 void do_send(osjob_t* j);
-static uint32_t sendWaitRemainingSeconds = 0;
-
-static void waitForNextUplink(osjob_t* job) {
-    if (!sendWaitRemainingSeconds) {
-        do_send(job);
-        return;
-    }
-    const uint32_t chunk = sendWaitRemainingSeconds > 3600 ? 3600 : sendWaitRemainingSeconds;
-    sendWaitRemainingSeconds -= chunk;
-    os_setTimedCallback(&sendjob, os_getTime() + sec2osticks(chunk), waitForNextUplink);
-}
 
 static void scheduleNextUplink() {
-    sendWaitRemainingSeconds = txIntervalSeconds;
-    waitForNextUplink(&sendjob);
+    nextUplinkAt = uptimeMs() + txIntervalSeconds * 1000UL;
+    sendScheduled = true;
+}
+
+static void sendIfDue() {
+    if (!sendScheduled || EpaperSleep::remainingMs(nextUplinkAt, uptimeMs())) return;
+    sendScheduled = false;
+    do_send(&sendjob);
 }
 
 static void loadSendRate() {
@@ -300,15 +284,6 @@ bool initUniqueDevEUI() {
     }
     Serial.println();
 
-#if ENABLE_OLED
-    // Same MSB order as the serial line, without separators so all 16 hex
-    // characters fit one 21-character OLED row. This is the value you register
-    // in The Things Stack, so showing it on screen saves needing a serial cable.
-    for (int i = 0; i < 8; i++) {
-        snprintf(&devEuiText[i * 2], 3, "%02X", DEVEUI[7 - i]);
-    }
-    displayDirty = true;
-#endif
     return true;
 }
 
@@ -351,9 +326,6 @@ void saveNickname(const String& value) {
         nicknameUplinkPending = true;
     }
     preferences.end();
-#if ENABLE_OLED
-    displayDirty = true;
-#endif
 }
 
 // Read "nick <name>" from the serial console. Non-blocking: the LMIC run loop
@@ -396,7 +368,7 @@ void pollSerialConsole() {
 // consumes an enrollment slot. Naming it is what commissions it.
 //
 // The access point is named after the last four characters of this board's
-// DevEUI, and the OLED shows the same four, so an installer standing in front
+// DevEUI, shown on the e-paper setup screen, so an installer standing in front
 // of thirty powered-up boards can tell which network belongs to the one in
 // their hand.
 
@@ -421,34 +393,6 @@ static void buildAccessPointCredentials() {
     apPassword[PROVISION_PASSWORD_LENGTH] = 0;
 }
 
-#if ENABLE_OLED
-static void renderProvisioningScreen(const char* note) {
-    if (!oledReady) return;
-    display.clearDisplay();
-    display.setTextSize(1);
-    display.setTextColor(SSD1306_WHITE);
-
-    display.setCursor(0, 0);
-    display.println(F("SETUP - NAME ME"));
-    display.drawFastHLine(0, 10, OLED_WIDTH, SSD1306_WHITE);
-
-    display.setCursor(0, 14);
-    display.print(F("WiFi "));
-    display.println(apSsid);
-
-    display.setCursor(0, 24);
-    display.print(F("Pass "));
-    display.println(apPassword);
-
-    display.setCursor(0, 34);
-    display.println(F("Open 192.168.4.1"));
-
-    display.drawFastHLine(0, 45, OLED_WIDTH, SSD1306_WHITE);
-    display.setCursor(0, 49);
-    display.println(note);
-    display.display();
-}
-#endif
 
 // Mirrors the character set the cloud accepts, so a nickname that is typed
 // here cannot be silently dropped later by the server's own validation.
@@ -563,10 +507,6 @@ static bool saveProvisionCredentials() {
         return false;
     }
     otaaCredentials = candidate;
-#if ENABLE_OLED
-    for (int i = 0; i < 8; ++i) snprintf(&devEuiText[i * 2], 3, "%02X", DEVEUI[7 - i]);
-    displayDirty = true;
-#endif
     return true;
 }
 
@@ -613,8 +553,11 @@ static void handleProvisionSave() {
 
 // Blocks until the board has been named. That is the point: an unnamed board
 // must not reach the network.
+static void renderEpaperSetup();
+
 void runProvisioningPortal() {
     buildAccessPointCredentials();
+    renderEpaperSetup();
 
     Serial.println(F("[SETUP] No nickname stored. Starting provisioning portal."));
     Serial.print(F("[SETUP] SSID: "));
@@ -627,9 +570,6 @@ void runProvisioningPortal() {
     WiFi.softAP(apSsid, apPassword);
     delay(300);
 
-#if ENABLE_OLED
-    renderProvisioningScreen("Waiting...");
-#endif
 
     provisioningServer.on("/", HTTP_GET, handleProvisionRoot);
     provisioningServer.on("/save", HTTP_POST, handleProvisionSave);
@@ -638,24 +578,10 @@ void runProvisioningPortal() {
     provisioningServer.onNotFound(handleProvisionRoot);
     provisioningServer.begin();
 
-    unsigned long lastScreen = 0;
     while (!provisioningComplete) {
         provisioningServer.handleClient();
-        // Serial remains available throughout, so a bench operator can still
-        // type "nick <name>" instead of using the portal.
         pollSerialConsole();
         if (strlen(nickname)) break;
-
-        if (millis() - lastScreen > 2000) {
-            lastScreen = millis();
-#if ENABLE_OLED
-            char note[22];
-            snprintf(note, sizeof(note), "%u client%s",
-                     WiFi.softAPgetStationNum(),
-                     WiFi.softAPgetStationNum() == 1 ? "" : "s");
-            renderProvisioningScreen(note);
-#endif
-        }
         delay(10);
     }
 
@@ -666,20 +592,6 @@ void runProvisioningPortal() {
     Serial.print(nickname);
     Serial.println(F("'. Wi-Fi off, joining LoRaWAN."));
 
-#if ENABLE_OLED
-    if (oledReady) {
-        display.clearDisplay();
-        display.setCursor(0, 0);
-        display.println(F("SAVED"));
-        display.drawFastHLine(0, 10, OLED_WIDTH, SSD1306_WHITE);
-        display.setCursor(0, 16);
-        display.println(nickname);
-        display.setCursor(0, 40);
-        display.println(F("WiFi off."));
-        display.println(F("Joining LoRaWAN..."));
-        display.display();
-    }
-#endif
     delay(1500);
 }
 
@@ -708,17 +620,6 @@ static bool renameRequested() {
     Serial.printf("[BOOT] Press RST within %lu seconds to rename.\n",
                   static_cast<unsigned long>(RESET_WINDOW_MS / 1000));
 
-#if ENABLE_OLED
-    if (oledReady) {
-        display.clearDisplay();
-        display.setCursor(0, 0);
-        display.println(F("SBMS LoRaWAN Node"));
-        display.setCursor(0, 24);
-        display.println(F("Press RST within 3s"));
-        display.println(F("to rename."));
-        display.display();
-    }
-#endif
 
     delay(RESET_WINDOW_MS);
     if (resetPreferences.putBool("rename_pending", false) != 1) {
@@ -733,57 +634,6 @@ static uint8_t currentSpreadingFactor() {
     uint8_t dr = LMIC.datarate;
     return (dr <= 5) ? (12 - dr) : (dr == 6 ? 7 : 0);
 }
-
-#if ENABLE_OLED
-// Redraw the status screen. Called only from loop(), never from an LMIC
-// callback: pushing the 1 KB framebuffer over I2C takes long enough that doing
-// it inside a callback risks missing an RX window.
-static void renderDisplay() {
-    if (!oledReady) return;
-
-    display.clearDisplay();
-    display.setTextSize(1);
-    display.setTextColor(SSD1306_WHITE);
-
-    // The nickname is the whole point of having one, so it takes the title
-    // line when set; otherwise the generic name stands in.
-    display.setCursor(0, 0);
-    display.println(strlen(nickname) ? nickname : "SBMS LoRaWAN Node");
-    display.drawFastHLine(0, 10, OLED_WIDTH, SSD1306_WHITE);
-
-    // The DevEUI you need in order to register this board.
-    display.setCursor(0, 14);
-    display.print(F("EUI "));
-    display.println(devEuiText);
-
-    display.setCursor(0, 25);
-    display.print(F("State "));
-    display.println(joinState);
-
-    display.setCursor(0, 35);
-    display.print(F("TX "));
-    display.print(uplinkCount);
-    display.print(F("  "));
-    display.print(lastPayloadLen);
-    display.print(F("B"));
-    uint8_t sf = currentSpreadingFactor();
-    if (sf) {
-        display.print(F("  SF"));
-        display.print(sf);
-    }
-
-    display.drawFastHLine(0, 45, OLED_WIDTH, SSD1306_WHITE);
-
-    display.setCursor(0, 49);
-    display.print(F("E-paper text node"));
-    display.setCursor(0, 57);
-    display.print(F("DL:20 black / 21 red"));
-
-    display.display();
-}
-#endif
-
-
 // The e-paper uses HSPI; LMIC retains the global SPI object on VSPI.
 // Long red-panel refreshes must never monopolize LMIC's receive timing.
 #if SBMS_EPAPER_PANEL == 1
@@ -801,6 +651,144 @@ GxEPD2_3C<EpaperPanel, EpaperPanel::HEIGHT> epaper(
 static EpaperMessage::State epaperState;
 static char shownEpaperStatus[67] = "";
 
+struct SleepState {
+    uint32_t magic;
+    char firmware[sizeof(__DATE__ " " __TIME__)];
+    LmicSleepSession::Session session;
+    OtaaCredentials credentials;
+    char nickname[NICKNAME_MAX_LENGTH + 1];
+    EpaperMessage::State screen;
+    char footer[sizeof(shownEpaperStatus)];
+    uint32_t uptimeAtSleep;
+    int64_t sleepStartedUs;
+    uint32_t nextUplinkAt;
+    uint32_t epaperNotBefore;
+    uint16_t uplinksSinceNickname;
+    bool nicknamePending;
+    bool setupRefreshWaiting;
+};
+static SleepState sleepState = {};
+static uint64_t sleepElapsedUs = 0;
+// Byte storage avoids C++ constructors reinitializing retained objects on wake.
+RTC_DATA_ATTR static uint8_t sleepRecord[sizeof(SleepState) + sizeof(uint32_t)] = {};
+static_assert(sizeof(sleepRecord) < 7000, "Sleep snapshot exceeds RTC memory budget");
+
+static int64_t rtcTimeUs() {
+    timeval now;
+    gettimeofday(&now, nullptr);
+    return int64_t(now.tv_sec) * 1000000LL + now.tv_usec;
+}
+
+static uint32_t sleepChecksum(const uint8_t* bytes, size_t length) {
+    uint32_t hash = 2166136261UL;
+    for (size_t i = 0; i < length; ++i) hash = (hash ^ bytes[i]) * 16777619UL;
+    return hash;
+}
+
+static void restoreSleepState() {
+    if (esp_sleep_get_wakeup_cause() != ESP_SLEEP_WAKEUP_TIMER) return;
+    uint32_t checksum;
+    memcpy(&checksum, sleepRecord + sizeof(SleepState), sizeof(checksum));
+    if (checksum != sleepChecksum(sleepRecord, sizeof(SleepState))) return;
+    memcpy(&sleepState, sleepRecord, sizeof(sleepState));
+    if (sleepState.magic != 0x45505331UL
+        || memcmp(sleepState.firmware, __DATE__ " " __TIME__, sizeof(sleepState.firmware)) != 0
+        || !sleepState.session.mac.devaddr) return;
+    const int64_t elapsed = rtcTimeUs() - sleepState.sleepStartedUs;
+    if (elapsed < 0) return;
+    sleepElapsedUs = uint64_t(elapsed);
+    uptimeBaseMs = sleepState.uptimeAtSleep + uint32_t(sleepElapsedUs / 1000ULL) - millis();
+    epaperState = sleepState.screen;
+    memcpy(shownEpaperStatus, sleepState.footer, sizeof(shownEpaperStatus));
+    epaperNotBefore = sleepState.epaperNotBefore;
+    setupRefreshWaiting = sleepState.setupRefreshWaiting;
+    nextUplinkAt = sleepState.nextUplinkAt;
+    sendScheduled = true;
+    resumedFromSleep = true;
+}
+
+static void validateRestoredIdentity() {
+    if (!resumedFromSleep) return;
+    if (memcmp(&sleepState.credentials, &otaaCredentials, sizeof(otaaCredentials)) != 0
+        || strcmp(sleepState.nickname, nickname) != 0) {
+        resumedFromSleep = false;
+        sendScheduled = false;
+        epaperState = {};
+        shownEpaperStatus[0] = 0;
+        return;
+    }
+    nicknameUplinkPending = sleepState.nicknamePending;
+    uplinksSinceNickname = sleepState.uplinksSinceNickname;
+}
+
+static void buildEpaperStatus(char* status, size_t capacity, uint8_t port) {
+    char radioRate[8];
+    const uint8_t sf = currentSpreadingFactor();
+    if (sf) snprintf(radioRate, sizeof(radioRate), "SF%u", sf);
+    else snprintf(radioRate, sizeof(radioRate), "DR%u", LMIC.datarate);
+    snprintf(status, capacity, "LoRaWAN JOINED | EU868 %s | Text:%u | Poll:%lus",
+             radioRate, port, (unsigned long)txIntervalSeconds);
+}
+
+static uint32_t setupRefreshWaitMs() {
+    if (!setupRefreshWaiting) return 0;
+    const uint32_t wait = EpaperSleep::remainingMs(epaperNotBefore, uptimeMs());
+    if (!wait) setupRefreshWaiting = false;
+    return wait;
+}
+
+static uint32_t nextDisplayWaitMs() {
+    char status[sizeof(shownEpaperStatus)];
+    buildEpaperStatus(status, sizeof(status), epaperState.desired.port);
+    const uint32_t bodyWait = epaperState.waitMs(uptimeMs(), strcmp(status, shownEpaperStatus) != 0);
+    const uint32_t setupWait = setupRefreshWaitMs();
+    return bodyWait > setupWait ? bodyWait : setupWait;
+}
+
+static void sleepIfIdle() {
+    // Stay awake through OTAA, delayed transmissions, RX windows, pending
+    // MAC polls/ACKs and imminent callbacks. Never sleep inside an LMIC event.
+    if (!sendScheduled || !LMIC.devaddr || !LmicSleepSession::canResume(sleepState.session)
+        || (LMIC.opmode & (OP_JOINING | OP_REJOIN | OP_TXRXPEND | OP_TXDATA | OP_POLL
+                          | OP_UNJOIN | OP_SCAN | OP_TRACK))
+        || os_queryTimeCriticalJobs(sec2osticks(2))) return;
+    uint32_t waitMs = EpaperSleep::remainingMs(nextUplinkAt, uptimeMs());
+    const uint32_t displayWait = nextDisplayWaitMs();
+    if (displayWait < waitMs) waitMs = displayWait;
+    // A due display refresh or uplink must be serviced before going to sleep.
+    if (waitMs < 1000) return;
+    if (esp_sleep_enable_timer_wakeup(uint64_t(waitMs) * 1000ULL) != ESP_OK) {
+        Serial.println(F("[SLEEP] Cannot arm wake timer; staying awake."));
+        return;
+    }
+    epaper.hibernate();
+    sleepState.magic = 0x45505331UL;
+    memcpy(sleepState.firmware, __DATE__ " " __TIME__, sizeof(sleepState.firmware));
+    LmicSleepSession::capture(sleepState.session);
+    sleepState.credentials = otaaCredentials;
+    memcpy(sleepState.nickname, nickname, sizeof(nickname));
+    sleepState.screen = epaperState;
+    memcpy(sleepState.footer, shownEpaperStatus, sizeof(shownEpaperStatus));
+    sleepState.nextUplinkAt = nextUplinkAt;
+    sleepState.epaperNotBefore = epaperNotBefore;
+    sleepState.setupRefreshWaiting = setupRefreshWaiting;
+    sleepState.uplinksSinceNickname = uplinksSinceNickname;
+    sleepState.nicknamePending = nicknameUplinkPending;
+    sleepState.uptimeAtSleep = uptimeMs();
+    sleepState.sleepStartedUs = rtcTimeUs();
+    memcpy(sleepRecord, &sleepState, sizeof(sleepState));
+    const uint32_t checksum = sleepChecksum(sleepRecord, sizeof(SleepState));
+    memcpy(sleepRecord + sizeof(SleepState), &checksum, sizeof(checksum));
+    LMIC_shutdown(); // RADIO_RST puts the SX1276 into sleep mode.
+    os_clearCallback(&sendjob);
+    WiFi.mode(WIFI_OFF);
+    btStop();
+    Serial.printf("[SLEEP] Deep sleep for %lu ms; OLED off, e-paper retained.\n",
+                  (unsigned long)waitMs);
+    Serial.flush();
+    esp_deep_sleep_start();
+}
+
 static void serviceRadioWhileDisplayBusy(const void*) {
     // GxEPD2 calls this between BUSY-pin checks, with its SPI transaction closed.
     os_runloop_once();
@@ -808,9 +796,9 @@ static void serviceRadioWhileDisplayBusy(const void*) {
 }
 
 static void initializeEpaper() {
-    strcpy(epaperState.desired.text, "Waiting for display update");
+    if (!resumedFromSleep) strcpy(epaperState.desired.text, "Waiting for display update");
     Preferences storage;
-    if (storage.begin("sbms_epaper", true)) {
+    if (!resumedFromSleep && storage.begin("sbms_epaper", true)) {
         EpaperMessage::Message stored;
         if (storage.getBytesLength("message") == sizeof(stored)
             && storage.getBytes("message", &stored, sizeof(stored)) == sizeof(stored)) {
@@ -829,6 +817,34 @@ static void initializeEpaper() {
     epaper.setRotation(0);
     epaper.setTextWrap(false);
     // Install the callback only after LMIC has been initialized in setup().
+}
+
+static void renderEpaperSetup() {
+    epaper.setFont(nullptr);
+    epaper.setTextColor(GxEPD_BLACK);
+    epaper.setTextSize(2);
+    epaper.setFullWindow();
+    epaper.firstPage();
+    do {
+        epaper.fillScreen(GxEPD_WHITE);
+        epaper.setCursor(14, 20);
+        epaper.print(F("DEVICE SETUP"));
+        epaper.setCursor(14, 70);
+        epaper.print(F("WiFi: "));
+        epaper.print(apSsid);
+        epaper.setCursor(14, 100);
+        epaper.print(F("Pass: "));
+        epaper.print(apPassword);
+        epaper.setCursor(14, 145);
+        epaper.print(F("Open 192.168.4.1"));
+        epaper.setCursor(14, 200);
+        epaper.print(F("Set a device nickname"));
+        epaper.setCursor(14, 225);
+        epaper.print(F("to join LoRaWAN."));
+    } while (epaper.nextPage());
+    epaper.hibernate();
+    epaperNotBefore = uptimeMs() + EpaperMessage::MinimumRefreshMs;
+    setupRefreshWaiting = true;
 }
 
 static void applyDisplayDownlink() {
@@ -903,22 +919,18 @@ static void refreshEpaperIfDue() {
     // No display work during join, TX, RX1/RX2, or an imminent radio job.
     // Busy polling still services LMIC via the separate SPI controller.
     if (!LMIC.devaddr || (LMIC.opmode & (OP_TXRXPEND | OP_JOINING | OP_TXDATA | OP_POLL))
-        || os_queryTimeCriticalJobs(sec2osticks(2))) return;
+        || os_queryTimeCriticalJobs(sec2osticks(2))
+        || setupRefreshWaitMs()) return;
     const EpaperMessage::Message snapshot = epaperState.desired;
     char status[sizeof(shownEpaperStatus)];
-    char radioRate[8];
-    const uint8_t sf = currentSpreadingFactor();
-    if (sf) snprintf(radioRate, sizeof(radioRate), "SF%u", sf);
-    else snprintf(radioRate, sizeof(radioRate), "DR%u", LMIC.datarate);
-    snprintf(status, sizeof(status), "LoRaWAN %s | EU868 %s | Text:%u | Poll:%lus",
-             joinState, radioRate, snapshot.port, (unsigned long)txIntervalSeconds);
-    if (!epaperState.due(millis(), strcmp(status, shownEpaperStatus) != 0)) return;
+    buildEpaperStatus(status, sizeof(status), snapshot.port);
+    if (!epaperState.due(uptimeMs(), strcmp(status, shownEpaperStatus) != 0)) return;
     Serial.println(F("[EPAPER] Full black/white/red refresh starting."));
     epaper.setFullWindow();
     epaper.firstPage();
     do { drawEpaperBody(snapshot, status); } while (epaper.nextPage());
     epaper.hibernate();
-    epaperState.rendered(snapshot, millis());
+    epaperState.rendered(snapshot, uptimeMs());
     strcpy(shownEpaperStatus, status);
     Serial.println(F("[EPAPER] Refresh complete; panel sleeping."));
 }
@@ -951,9 +963,6 @@ void do_send(osjob_t* j) {
         scheduleNextUplink();
         return;
     }
-#if ENABLE_OLED
-    lastPayloadLen = sizeof(poll);
-#endif
     Serial.println(F("[TX] Display poll; queued updates may arrive in RX1/RX2."));
 }
 
@@ -964,13 +973,14 @@ void onEvent (ev_t ev) {
     switch(ev) {
         case EV_JOINING:
             Serial.println(F("EV_JOINING (Sending OTAA Join Request over LoRa...)"));
-            joinState = "JOINING";
-#if ENABLE_OLED
-            displayDirty = true;
-#endif
             break;
         case EV_JOINED:
             Serial.println(F("EV_JOINED! LoRaWAN session established."));
+#if ARDUINO_LMIC_VERSION >= ARDUINO_LMIC_VERSION_CALC(6, 0, 0, 0)
+            if (!LmicSleepSession::rememberJoin(sleepState.session.join, otaaCredentials.appKey)) {
+                Serial.println(F("[SLEEP] Cannot retain join context; staying awake for this session."));
+            }
+#endif
             // Disable link check validation once joined
             LMIC_setLinkCheckMode(0);
 #if BENCH_RADIO_TEST
@@ -982,26 +992,14 @@ void onEvent (ev_t ev) {
 #endif
             // Announce the nickname as soon as there is a session to send it on.
             nicknameUplinkPending = strlen(nickname) > 0;
-            joinState = "JOINED";
-#if ENABLE_OLED
-            displayDirty = true;
-#endif
             break;
         case EV_JOIN_FAILED:
             Serial.println(F("EV_JOIN_FAILED. New node? Open discovery and accept it in the web portal. Also check credentials / gateway signal."));
-            joinState = "JOIN FAIL";
-#if ENABLE_OLED
-            displayDirty = true;
-#endif
             break;
         case EV_JOIN_TXCOMPLETE:
             // No response cannot distinguish pending approval from RF loss or
             // incorrect credentials. Let LMIC keep its normal join retry timing.
             Serial.println(F("EV_JOIN_TXCOMPLETE: no JoinAccept yet. New node? Accept it in the web portal. OTAA retries continue."));
-            joinState = "WAITING JOIN";
-#if ENABLE_OLED
-            displayDirty = true;
-#endif
             break;
         case EV_TXSTART:
             // Fired by MCCI LMIC as the radio keys up, once per uplink. Not an
@@ -1029,19 +1027,10 @@ void onEvent (ev_t ev) {
                 uplinksSinceNickname = 0;
                 nicknameUplinkPending = strlen(nickname) > 0;
             }
-            joinState = "ONLINE";
-#if ENABLE_OLED
-            uplinkCount++;
-            displayDirty = true;
-#endif
             scheduleNextUplink();
             break;
         case EV_RESET:
             Serial.println(F("EV_RESET"));
-            joinState = "RESET";
-#if ENABLE_OLED
-            displayDirty = true;
-#endif
             break;
         case EV_RXCOMPLETE:
             Serial.println(F("EV_RXCOMPLETE"));
@@ -1055,33 +1044,13 @@ void onEvent (ev_t ev) {
 
 void setup() {
     Serial.begin(115200);
-    delay(1000);
+    if (esp_sleep_get_wakeup_cause() != ESP_SLEEP_WAKEUP_TIMER) delay(1000);
     Serial.println(F("\n======================================================="));
     Serial.println(F("  Smart Building Management System - E-paper Node"));
     Serial.println(F("======================================================="));
 
-    // Initialize the onboard OLED bus.
-    // display.begin() below must not reinitialize it.
-    Wire.begin(SBMS_I2C_SDA, SBMS_I2C_SCL);
-    Wire.setTimeOut(50);
-#if ENABLE_OLED
-    // Bring the screen up before anything else can fail, so a fatal error in
-    // setup() is visible without a serial cable attached.
-    oledReady = display.begin(SSD1306_SWITCHCAPVCC, OLED_ADDRESS,
-                              /*reset=*/true, /*periphBegin=*/false);
-    if (!oledReady) {
-        Serial.println(F("[WARN] SSD1306 not found; continuing without the display."));
-    } else {
-        display.clearDisplay();
-        display.setTextSize(1);
-        display.setTextColor(SSD1306_WHITE);
-        display.setCursor(0, 0);
-        display.println(F("SBMS LoRaWAN Node"));
-        display.println();
-        display.println(F("Starting up..."));
-        display.display();
-    }
-#endif
+    turnOffOnboardOled();
+    restoreSleepState();
 
     // Bluetooth is never used. Wi-Fi is left alone for now: it is needed if
     // this board still has to be named, and is switched off immediately after.
@@ -1097,10 +1066,13 @@ void setup() {
 
     loadSendRate();
     loadNickname();
-    if (strlen(nickname) && renameRequested()) {
+    validateRestoredIdentity();
+    if (!resumedFromSleep && strlen(nickname) && renameRequested()) {
         Serial.println(F("[SETUP] Startup reset detected: forgetting nickname."));
         saveNickname("-");
     }
+
+    initializeEpaper();
 
     // An unnamed board stops here. It does not join, so it never reaches the
     // cloud as an anonymous device and never consumes an enrollment slot --
@@ -1108,8 +1080,6 @@ void setup() {
     if (!strlen(nickname)) {
         runProvisioningPortal();
     }
-
-    initializeEpaper();
 
     WiFi.mode(WIFI_OFF);
     Serial.println(F("[INFO] Wi-Fi & Bluetooth off (Pure LoRa Mode)"));
@@ -1122,17 +1092,6 @@ void setup() {
     // SX1276 cannot be initialized.
     if (!os_init_ex((const void*)&lmic_pins)) {
         Serial.println(F("[FATAL] SX1276 initialization failed. Check board revision and LoRa pins."));
-#if ENABLE_OLED
-        if (oledReady) {
-            display.clearDisplay();
-            display.setCursor(0, 0);
-            display.println(F("LoRa INIT FAILED"));
-            display.println();
-            display.println(F("Check board revision"));
-            display.println(F("and SX1276 pins."));
-            display.display();
-        }
-#endif
         while (true) {
             delay(1000);
         }
@@ -1143,9 +1102,18 @@ void setup() {
     // Optional: Relax clock tolerance for ESP32 internal RC oscillator
     LMIC_setClockError(MAX_CLOCK_ERROR * 10 / 100);
 
-    // Start OTAA Join and initial transmission
-    Serial.println(F("[INFO] Starting LoRaWAN transmission..."));
-    do_send(&sendjob);
+    if (resumedFromSleep && LmicSleepSession::restore(sleepState.session, sleepElapsedUs)) {
+        Serial.printf("[SLEEP] Session restored; next FCntUp=%lu, FCntDown=%lu.\n",
+                      (unsigned long)LMIC.seqnoUp, (unsigned long)LMIC.seqnoDn);
+        sendIfDue();
+    } else {
+        // A cold boot/reset or invalid snapshot starts a fresh OTAA session.
+        if (resumedFromSleep) LMIC_reset();
+        resumedFromSleep = false;
+        sendScheduled = false;
+        Serial.println(F("[INFO] Starting OTAA join and initial transmission..."));
+        do_send(&sendjob);
+    }
 }
 
 void loop() {
@@ -1155,17 +1123,6 @@ void loop() {
     logObservedDownlink();
     applyDisplayDownlink();
     refreshEpaperIfDue();
-
-#if ENABLE_OLED
-    // Refresh at most every 250 ms, and never while a transmission or receive
-    // window is pending -- os_runloop_once() has to be serviced promptly, and
-    // the I2C framebuffer push is comparatively slow.
-    static unsigned long lastRender = 0;
-    if (displayDirty && !(LMIC.opmode & OP_TXRXPEND)
-        && (millis() - lastRender) > 250) {
-        lastRender = millis();
-        displayDirty = false;
-        renderDisplay();
-    }
-#endif
+    sendIfDue();
+    sleepIfIdle();
 }
