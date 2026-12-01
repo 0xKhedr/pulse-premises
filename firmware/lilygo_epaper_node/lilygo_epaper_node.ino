@@ -19,8 +19,12 @@
 #include <WebServer.h>
 
 #include <GxEPD2_3C.h>
+#include <Fonts/FreeMonoBold12pt7b.h>
+#include <Fonts/FreeMonoBold9pt7b.h>
 #include "EpaperConfig.h"
 #include "DisplayMessage.h"
+#include "EpaperLayout.h"
+#include "guc_logo_80x80_3c_gray.h"
 
 #if !defined(CFG_eu868) || !defined(CFG_sx1276_radio)
 #error "This sketch requires the existing LMIC EU868 / SX1276 configuration."
@@ -153,6 +157,9 @@ static bool downlinkLogPending = false;
 #define SBMS_I2C_SCL  22
 #define OLED_RESET     -1  // No dedicated reset line on this board
 
+// Shared with the e-paper footer even when the onboard OLED is disabled.
+static const char *joinState = "BOOTING";
+
 #if ENABLE_OLED
 Adafruit_SSD1306 display(OLED_WIDTH, OLED_HEIGHT, &Wire, OLED_RESET);
 static bool oledReady = false;
@@ -160,7 +167,6 @@ static bool oledReady = false;
 // Snapshot of what the screen should show. Written from the LMIC callbacks and
 // from do_send(), which must stay fast -- rendering happens later, in loop().
 static char     devEuiText[17] = "................";
-static const char *joinState   = "BOOTING";
 static uint32_t uplinkCount    = 0;
 static uint16_t lastPayloadLen = 0;
 static bool     displayDirty   = true;
@@ -722,13 +728,13 @@ static bool renameRequested() {
     return false;
 }
 
-#if ENABLE_OLED
-// EU868 maps DR0..DR5 onto SF12..SF7.
+// EU868 maps DR0..DR5 onto SF12..SF7; DR6 is SF7 at 250 kHz.
 static uint8_t currentSpreadingFactor() {
     uint8_t dr = LMIC.datarate;
-    return (dr <= 5) ? (12 - dr) : 0;
+    return (dr <= 5) ? (12 - dr) : (dr == 6 ? 7 : 0);
 }
 
+#if ENABLE_OLED
 // Redraw the status screen. Called only from loop(), never from an LMIC
 // callback: pushing the 1 KB framebuffer over I2C takes long enough that doing
 // it inside a callback risks missing an RX window.
@@ -793,6 +799,7 @@ SPIClass epaperSpi(HSPI);
 GxEPD2_3C<EpaperPanel, EpaperPanel::HEIGHT> epaper(
     EpaperPanel(EPAPER_CS, EPAPER_DC, EPAPER_RST, EPAPER_BUSY));
 static EpaperMessage::State epaperState;
+static char shownEpaperStatus[67] = "";
 
 static void serviceRadioWhileDisplayBusy(const void*) {
     // GxEPD2 calls this between BUSY-pin checks, with its SPI transaction closed.
@@ -848,48 +855,71 @@ static void applyDisplayDownlink() {
                          : F("[EPAPER] New text accepted in RAM; flash save failed."));
 }
 
-static void drawEpaperBody(const EpaperMessage::Message& message) {
+static void drawEpaperBody(const EpaperMessage::Message& message, const char* status) {
     epaper.fillScreen(GxEPD_WHITE);
-    epaper.setTextColor(GxEPD_RED);
-    epaper.setTextSize(2);
-    epaper.setCursor(14, 14);
-    epaper.print(F("SMART BUILDING"));
     epaper.setTextColor(GxEPD_BLACK);
-    epaper.setCursor(14, 36);
-    // The full nickname remains available on the OLED and portal.
-    for (size_t i = 0; nickname[i] && i < 30; ++i) epaper.write(nickname[i]);
-    epaper.drawFastHLine(14, 58, 372, GxEPD_BLACK);
+    epaper.setFont(&FreeMonoBold12pt7b);
+    epaper.setTextSize(2);
+    epaper.setCursor(0, 40);
+    epaper.print(EPAPER_ROOM);
+    epaper.setTextSize(1);
+    epaper.setCursor(0, 88);
+    epaper.print(EPAPER_NAME);
+    epaper.setCursor(0, 112);
+    epaper.print(EPAPER_ROLE);
+    const int16_t logoX = epaper.width() - GUC_LOGO_W;
+    epaper.drawBitmap(logoX, 10, guc_logo_black, GUC_LOGO_W, GUC_LOGO_H, GxEPD_BLACK);
+    epaper.drawBitmap(logoX, 10, guc_logo_red, GUC_LOGO_W, GUC_LOGO_H, GxEPD_RED);
+
+    // Keep the reference's large message font for ordinary messages. Compact
+    // eight-line messages retain the existing protocol using the smaller font.
+    const bool large = EpaperLayout::useLargeBody(message.text);
+    const size_t columns = large ? EpaperLayout::LargeColumns : EpaperMessage::Columns;
+    const int16_t firstBaseline = large ? 160 : 136;
+    const int16_t lineHeight = large ? 24 : 18;
+    epaper.setFont(large ? &FreeMonoBold12pt7b : &FreeMonoBold9pt7b);
     epaper.setTextColor(message.port == EpaperMessage::RedPort ? GxEPD_RED : GxEPD_BLACK);
     size_t row = 0, column = 0;
-    epaper.setCursor(14, 72);
+    epaper.setCursor(0, firstBaseline);
     for (const char* c = message.text; *c; ++c) {
-        if (*c == '\n' || column == EpaperMessage::Columns) {
+        if (*c == '\n' || column == columns) {
             ++row;
             column = 0;
-            epaper.setCursor(14, 72 + row * 24);
+            epaper.setCursor(0, firstBaseline + row * lineHeight);
             if (*c == '\n') continue;
         }
         epaper.write(*c);
         ++column;
     }
     epaper.setTextColor(GxEPD_BLACK);
+    epaper.setFont(nullptr);
     epaper.setTextSize(1);
-    epaper.setCursor(14, 282);
-    epaper.print(F("LoRaWAN display | Last received message"));
+    epaper.drawFastHLine(0, 278, epaper.width(), GxEPD_BLACK);
+    epaper.setCursor(4, 285);
+    epaper.print(status);
 }
 
 static void refreshEpaperIfDue() {
     // No display work during join, TX, RX1/RX2, or an imminent radio job.
     // Busy polling still services LMIC via the separate SPI controller.
     if (!LMIC.devaddr || (LMIC.opmode & (OP_TXRXPEND | OP_JOINING | OP_TXDATA | OP_POLL))
-        || os_queryTimeCriticalJobs(sec2osticks(2)) || !epaperState.due(millis())) return;
+        || os_queryTimeCriticalJobs(sec2osticks(2))) return;
     const EpaperMessage::Message snapshot = epaperState.desired;
+    char status[sizeof(shownEpaperStatus)];
+    char radioRate[8];
+    const uint8_t sf = currentSpreadingFactor();
+    if (sf) snprintf(radioRate, sizeof(radioRate), "SF%u", sf);
+    else snprintf(radioRate, sizeof(radioRate), "DR%u", LMIC.datarate);
+    snprintf(status, sizeof(status), "LoRaWAN %s | EU868 %s | Text:%u | Poll:%lus",
+             joinState, radioRate, snapshot.port, (unsigned long)txIntervalSeconds);
+    if (!epaperState.due(millis(), strcmp(status, shownEpaperStatus) != 0)) return;
     Serial.println(F("[EPAPER] Full black/white/red refresh starting."));
     epaper.setFullWindow();
     epaper.firstPage();
-    do { drawEpaperBody(snapshot); } while (epaper.nextPage());
+    do { drawEpaperBody(snapshot, status); } while (epaper.nextPage());
     epaper.hibernate();
     epaperState.rendered(snapshot, millis());
+    strcpy(shownEpaperStatus, status);
     Serial.println(F("[EPAPER] Refresh complete; panel sleeping."));
 }
 
@@ -934,8 +964,8 @@ void onEvent (ev_t ev) {
     switch(ev) {
         case EV_JOINING:
             Serial.println(F("EV_JOINING (Sending OTAA Join Request over LoRa...)"));
-#if ENABLE_OLED
             joinState = "JOINING";
+#if ENABLE_OLED
             displayDirty = true;
 #endif
             break;
@@ -952,15 +982,15 @@ void onEvent (ev_t ev) {
 #endif
             // Announce the nickname as soon as there is a session to send it on.
             nicknameUplinkPending = strlen(nickname) > 0;
-#if ENABLE_OLED
             joinState = "JOINED";
+#if ENABLE_OLED
             displayDirty = true;
 #endif
             break;
         case EV_JOIN_FAILED:
             Serial.println(F("EV_JOIN_FAILED. New node? Open discovery and accept it in the web portal. Also check credentials / gateway signal."));
-#if ENABLE_OLED
             joinState = "JOIN FAIL";
+#if ENABLE_OLED
             displayDirty = true;
 #endif
             break;
@@ -968,8 +998,8 @@ void onEvent (ev_t ev) {
             // No response cannot distinguish pending approval from RF loss or
             // incorrect credentials. Let LMIC keep its normal join retry timing.
             Serial.println(F("EV_JOIN_TXCOMPLETE: no JoinAccept yet. New node? Accept it in the web portal. OTAA retries continue."));
-#if ENABLE_OLED
             joinState = "WAITING JOIN";
+#if ENABLE_OLED
             displayDirty = true;
 #endif
             break;
@@ -999,15 +1029,16 @@ void onEvent (ev_t ev) {
                 uplinksSinceNickname = 0;
                 nicknameUplinkPending = strlen(nickname) > 0;
             }
+            joinState = "ONLINE";
 #if ENABLE_OLED
             uplinkCount++;
-            joinState = "ONLINE";
             displayDirty = true;
 #endif
             scheduleNextUplink();
             break;
         case EV_RESET:
             Serial.println(F("EV_RESET"));
+            joinState = "RESET";
 #if ENABLE_OLED
             displayDirty = true;
 #endif

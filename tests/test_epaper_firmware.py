@@ -19,6 +19,7 @@ def test_epaper_message_and_refresh_state(tmp_path):
 #include <cassert>
 #include <cstring>
 #include "DisplayMessage.h"
+#include "EpaperLayout.h"
 using namespace EpaperMessage;
 bool text(uint8_t port, const char* value, Message& output) {
     return decode(port, reinterpret_cast<const uint8_t*>(value), strlen(value), output);
@@ -48,6 +49,15 @@ int main() {
     assert(state.due(0));
     state.rendered(state.desired, 1000);
     assert(!state.due(1000 + MinimumRefreshMs)); // unchanged
+    assert(!state.due(1000 + MinimumRefreshMs - 1, true)); // footer respects limit
+    assert(state.due(1000 + MinimumRefreshMs, true)); // changed footer only
+    assert(EpaperLayout::useLargeBody("Out of Office"));
+    assert(EpaperLayout::useLargeBody("1\n2\n3\n4\n5"));
+    assert(!EpaperLayout::useLargeBody("1\n2\n3\n4\n5\n6"));
+    // The 29th character wraps in the reference font; use the smaller font
+    // when that wrap would push a valid legacy message past the footer.
+    assert(EpaperLayout::useLargeBody("1234567890123456789012345678\n2\n3\n4\n5"));
+    assert(!EpaperLayout::useLargeBody("12345678901234567890123456789\n2\n3\n4\n5"));
     text(20, "New message", state.desired);
     assert(!state.due(1000 + MinimumRefreshMs - 1));
     assert(state.due(1000 + MinimumRefreshMs));

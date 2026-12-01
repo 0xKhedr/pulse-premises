@@ -1,214 +1,102 @@
-document.addEventListener("DOMContentLoaded", function () {
-    const style = document.createElement('style');
-    style.innerHTML = `
-        .sb-search-backdrop {
-            position: fixed;
-            top: 0; left: 0; width: 100%; height: 100%;
-            background: rgba(15, 23, 42, 0.4);
-            backdrop-filter: blur(4px);
-            z-index: 12000;
-            display: none;
-            align-items: flex-start;
-            justify-content: center;
-            padding-top: 10vh;
-        }
-
-        .sb-search-modal {
-            background: white;
-            width: 500px;
-            max-width: 90%;
-            border-radius: 12px;
-            box-shadow: 0 20px 40px rgba(0,0,0,0.2);
-            overflow: hidden;
-            display: flex;
-            flex-direction: column;
-            border: 1px solid #e2e8f0;
-        }
-
-        .sb-search-input-wrapper {
-            display: flex;
-            align-items: center;
-            padding: 16px 20px;
-            border-bottom: 1px solid #e2e8f0;
-        }
-        
-        .sb-search-input-wrapper span {
-            color: #94a3b8;
-            font-size: 20px;
-            margin-right: 12px;
-        }
-
-        .sb-search-input {
-            border: none;
-            font-size: 18px;
-            width: 100%;
-            outline: none;
-            color: #1e293b;
-        }
-
-        .sb-search-input::placeholder {
-            color: #cbd5e1;
-        }
-
-        .sb-search-results {
-            max-height: 400px;
-            overflow-y: auto;
-            padding: 10px;
-        }
-
-        .sb-search-item {
-            display: flex;
-            flex-direction: column;
-            padding: 12px 16px;
-            border-radius: 8px;
-            text-decoration: none;
-            color: #1e293b;
-            cursor: pointer;
-        }
-
-        .sb-search-item:hover, .sb-search-item.active {
-            background: #f1f5f9;
-        }
-
-        .sb-search-item-title {
-            font-weight: 600;
-            font-size: 15px;
-            color: #0f172a;
-        }
-
-        .sb-search-item-desc {
-            font-size: 13px;
-            color: #64748b;
-            margin-top: 4px;
-        }
-        
-        .sb-search-footer {
-            padding: 10px 16px;
-            background: #f8fafc;
-            border-top: 1px solid #e2e8f0;
-            font-size: 12px;
-            color: #94a3b8;
-            text-align: right;
-        }
-    `;
-    document.head.appendChild(style);
-
-    const backdrop = document.createElement('div');
-    backdrop.className = 'sb-search-backdrop';
-    
-    backdrop.innerHTML = `
-        <div class="sb-search-modal" onclick="event.stopPropagation()">
-            <div class="sb-search-input-wrapper">
-                <span>🔍</span>
-                <input type="text" class="sb-search-input" placeholder="Search pages, alarms, sensors..." />
-            </div>
-            <div class="sb-search-results"></div>
-            <div class="sb-search-footer">
-                Press <strong>Esc</strong> to close
-            </div>
-        </div>
-    `;
-    document.body.appendChild(backdrop);
-
-    const searchIndex = [
-        { title: "Admin Dashboard", desc: "Main control panel", url: "/admin" },
-        { title: "Gateway Monitor", desc: "View and manage gateways", url: "/gateway-monitor" },
-        { title: "Sensor Profiles", desc: "Create or edit sensor payload decoders", url: "/sensor-catalog-manager" },
-        { title: "Alarm Center", desc: "Review and resolve active alarms", url: "/admin/alarms" },
-        { title: "Alarm Settings", desc: "Manage alarm recipients and templates", url: "/alarm-settings-page" },
-        { title: "Asset Setup", desc: "Hierarchy, floors, and building maps", url: "/admin/setup" },
-        { title: "Client Access", desc: "Manage users, roles, and scopes", url: "/admin/client-access" },
-        { title: "Device Capabilities", desc: "Configure device features", url: "/device-capabilities-manager" },
-        { title: "Audit Log", desc: "Review administrative activity", url: "/admin/audit-log" }
+/* Local, role-aware page search. Native dialog provides modal focus handling. */
+document.addEventListener('DOMContentLoaded', () => {
+    const sidebar = document.getElementById('workspaceSidebar');
+    if (!sidebar || document.getElementById('workspaceSearch')) return;
+    const css = document.createElement('link');
+    css.rel = 'stylesheet'; css.href = '/static/search.css?v=1'; document.head.append(css);
+    const client = sidebar.dataset.workspaceRole === 'client';
+    const index = client ? [
+        ['My buildings', 'View your assigned spaces and live readings', '/client-portal', 'floor map devices'],
+        ['Exports', 'Download reports for your allowed areas', '/client-portal#exports', 'csv reports download'],
+        ['Activity log', 'Review alarms and device activity in your areas', '/client-portal#activity-log', 'events history alarms']
+    ] : [
+        ['Overview', 'Portfolio connectivity and next actions', '/admin', 'dashboard home'],
+        ['Live floor', 'Rooms, devices and live telemetry on your floor maps', '/floor-live-view', 'sensors map readings'],
+        ['Gateway monitor', 'Review gateway connectivity and uplinks', '/gateway-monitor', 'network offline'],
+        ['Alarm center', 'Review, acknowledge and resolve alarm events', '/admin/alarms', 'alerts warnings'],
+        ['Alarm settings', 'Manage recipients and notification templates', '/alarm-settings-page', 'email notifications'],
+        ['Buildings & assets', 'Manage clients, sites, buildings, floors and rooms', '/admin/setup', 'estate hierarchy setup'],
+        ['Client access', 'Manage users, credentials and access scopes', '/admin/client-access', 'permissions password roles'],
+        ['Devices', 'Enrollment, sensor profiles and device capabilities', '/device-capabilities-manager', 'hardware provisioning sensors'],
+        ['Sensor profiles', 'Create or edit sensor payload decoders', '/sensor-profile-manager', 'decode rules'],
+        ['Sensor catalog', 'Register supported sensor models', '/sensor-catalog-manager', 'hardware library'],
+        ['Firmware modules', 'Manage compiled drivers and libraries', '/firmware-module-manager', 'code hardware'],
+        ['Site map editor', 'Draw building footprints on site maps', '/site-map-editor', 'campus placement'],
+        ['Floor editor', 'Create rooms on floor plans', '/floor-editor', 'map spaces'],
+        ['Node placement', 'Position devices on floor maps', '/node-placement-editor', 'sensors location'],
+        ['Gateway placement', 'Position gateways on maps', '/admin/gateway-placement', 'network location'],
+        ['Audit log', 'Review administrative activity', '/admin/audit-log', 'history security events'],
+        ['Provisioning options', 'Inspect device and node setup data', '/admin/provision-options', 'enrollment firmware']
     ];
 
-    const input = backdrop.querySelector('.sb-search-input');
-    const resultsContainer = backdrop.querySelector('.sb-search-results');
+    const dialog = document.createElement('dialog');
+    dialog.id = 'workspaceSearch'; dialog.className = 'sb-search-modal';
+    dialog.setAttribute('aria-labelledby', 'workspaceSearchTitle');
+    dialog.innerHTML = `<div class="sb-search-heading"><h2 id="workspaceSearchTitle">Find your next tool</h2><button class="sb-search-close" type="button">Close</button></div>
+        <div class="sb-search-input-wrapper"><label for="workspaceSearchInput">Search pages and tools</label><input id="workspaceSearchInput" type="search" class="sb-search-input" placeholder="Try floors, alarms or profiles" autocomplete="off" autofocus aria-controls="workspaceSearchResults"></div>
+        <div class="sb-search-results" id="workspaceSearchResults" aria-label="Matching pages"></div>
+        <div class="sb-search-footer"><span id="workspaceSearchCount" role="status"></span><span>Arrow keys to browse · Enter to open · Esc to close</span></div>`;
+    document.body.append(dialog);
+    const input = dialog.querySelector('input');
+    const results = dialog.querySelector('.sb-search-results');
+    const count = dialog.querySelector('#workspaceSearchCount');
+    let opener = null;
 
-    function renderResults(query) {
-        resultsContainer.innerHTML = '';
-        activeIndex = -1;
-        const q = query.toLowerCase();
-        
-        const filtered = searchIndex.filter(item => 
-            item.title.toLowerCase().includes(q) || 
-            item.desc.toLowerCase().includes(q)
-        );
-
-        if (filtered.length === 0) {
-            resultsContainer.innerHTML = '<div style="padding:20px; text-align:center; color:#94a3b8;">No results found.</div>';
-            return;
-        }
-
-        filtered.forEach(item => {
-            const a = document.createElement('a');
-            a.className = 'sb-search-item';
-            a.href = item.url;
-            a.innerHTML = `
-                <div class="sb-search-item-title">${item.title}</div>
-                <div class="sb-search-item-desc">${item.desc}</div>
-            `;
-            resultsContainer.appendChild(a);
+    function render() {
+        const terms = input.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+        const rank = item => item[0].toLowerCase().includes(terms.join(' ')) ? 0 : terms.every(term => item[0].toLowerCase().includes(term)) ? 1 : 2;
+        const matches = index.filter(item => terms.every(term => `${item[0]} ${item[1]} ${item[3]}`.toLowerCase().includes(term))).sort((a, b) => rank(a) - rank(b));
+        const links = matches.map(([title, description, url]) => {
+            const link = document.createElement('a'); link.className = 'sb-search-item'; link.href = url;
+            const name = document.createElement('span'); name.className = 'sb-search-item-title'; name.textContent = title;
+            const detail = document.createElement('span'); detail.className = 'sb-search-item-desc'; detail.textContent = description;
+            link.append(name, detail); return link;
         });
+        results.replaceChildren(...links);
+        if (!matches.length) {
+            const empty = document.createElement('p'); empty.className = 'sb-search-empty';
+            empty.textContent = 'No matching tools. Try a broader term, such as “floor” or “alarm”.'; results.append(empty);
+        }
+        count.textContent = `${matches.length} ${matches.length === 1 ? 'page' : 'pages'} found`;
     }
 
-    function toggleSearch() {
-        if (backdrop.style.display === 'flex') {
-            backdrop.style.display = 'none';
-        } else {
-            backdrop.style.display = 'flex';
-            input.value = '';
-            renderResults('');
-            setTimeout(() => input.focus(), 50);
-        }
+    function openSearch() {
+        if (dialog.open) return;
+        // Close the mobile drawer before the modal takes focus.
+        if (sidebar.classList.contains('is-open')) document.getElementById('workspaceMenu').click();
+        opener = document.activeElement;
+        input.value = ''; render(); dialog.showModal();
+        document.body.classList.add('search-open'); input.focus();
     }
-
-    backdrop.onclick = () => {
-        backdrop.style.display = 'none';
-    };
-
-    input.addEventListener('input', (e) => {
-        renderResults(e.target.value);
+    dialog.querySelector('.sb-search-close').addEventListener('click', () => dialog.close());
+    dialog.addEventListener('close', () => {
+        document.body.classList.remove('search-open'); opener?.focus();
     });
-
-    let activeIndex = -1;
-    
-    document.addEventListener('keydown', (e) => {
-        // Cmd+K or Ctrl+K (case-insensitive)
-        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-            e.preventDefault();
-            toggleSearch();
+    dialog.addEventListener('click', event => {
+        if (event.target === dialog) {
+            const rect = dialog.getBoundingClientRect();
+            if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) dialog.close();
         }
-        
-        if (backdrop.style.display !== 'flex') return;
-        
-        // Escape to close
-        if (e.key === 'Escape') {
-            backdrop.style.display = 'none';
-            activeIndex = -1;
-            return;
-        }
-        
-        const items = resultsContainer.querySelectorAll('.sb-search-item');
-        if (items.length === 0) return;
-        
-        if (e.key === 'ArrowDown') {
-            e.preventDefault();
-            activeIndex = Math.min(activeIndex + 1, items.length - 1);
-            items.forEach((el, i) => el.classList.toggle('active', i === activeIndex));
-            items[activeIndex]?.scrollIntoView({ block: 'nearest' });
-        } else if (e.key === 'ArrowUp') {
-            e.preventDefault();
-            activeIndex = Math.max(activeIndex - 1, 0);
-            items.forEach((el, i) => el.classList.toggle('active', i === activeIndex));
-            items[activeIndex]?.scrollIntoView({ block: 'nearest' });
-        } else if (e.key === 'Enter' && activeIndex >= 0 && activeIndex < items.length) {
-            e.preventDefault();
-            items[activeIndex].click();
+        if (event.target.closest('.sb-search-item')) dialog.close();
+    });
+    input.addEventListener('input', render);
+    dialog.addEventListener('keydown', event => {
+        if (event.key === 'Escape') { event.preventDefault(); dialog.close(); return; }
+        const links = [...results.querySelectorAll('a')];
+        const current = links.indexOf(document.activeElement);
+        if (event.key === 'ArrowDown' && (document.activeElement === input || current >= 0)) {
+            event.preventDefault(); links[Math.min(current + 1, links.length - 1)]?.focus();
+        } else if (event.key === 'ArrowUp' && current >= 0) {
+            event.preventDefault(); (current === 0 ? input : links[current - 1]).focus();
+        } else if (event.key === 'Enter' && document.activeElement === input && links.length) {
+            event.preventDefault(); links[0].click();
         }
     });
-
-    document.querySelectorAll('[data-search-trigger]').forEach((trigger) => {
-        trigger.addEventListener('click', toggleSearch);
+    document.addEventListener('keydown', event => {
+        if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+            event.preventDefault(); if (dialog.open) dialog.close(); else openSearch();
+        }
     });
+    document.querySelectorAll('[data-search-trigger]').forEach(trigger => trigger.addEventListener('click', openSearch));
+    if (/Mac|iPhone|iPad/.test(navigator.platform)) document.querySelectorAll('[data-search-trigger] kbd').forEach(key => { key.textContent = '⌘ K'; });
 });

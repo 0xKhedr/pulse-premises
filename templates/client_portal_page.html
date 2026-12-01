@@ -1,7 +1,8 @@
 
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
+<meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Client Portal</title>
     <link rel="stylesheet" href="/static/bright_theme.css">
@@ -361,12 +362,12 @@
             }
         }
     </style>
-<link rel="stylesheet" href="/static/workspace.css?v=7">
+<link rel="stylesheet" href="/static/workspace.css?v=8">
 </head>
 
 {% set workspace_title = 'Client portal' %}
 {% set workspace_nav = '/client-portal' %}
-<body class="workspace">
+<body class="workspace client-workspace">
 {% include 'workspace_start.html' %}
 <header>
     <h1>Client Portal</h1>
@@ -403,21 +404,21 @@
         </p>
 
         <div class="export-grid">
-            <div class="export-card" onclick="exportClientFullStructureCsv()">
+            <button type="button" class="export-card" onclick="exportClientFullStructureCsv()">
                 <span class="export-badge">CSV</span>
-                <h3>Full Structure Export</h3>
-                <p>
+                <span class="export-title">Full Structure Export</span>
+                <span class="export-description">
                     Export your allowed clients, sites, buildings, floors, rooms, devices, and gateways.
-                </p>
-            </div>
+                </span>
+            </button>
 
-            <div class="export-card" onclick="exportClientAlarmHistoryCsv()">
+            <button type="button" class="export-card" onclick="exportClientAlarmHistoryCsv()">
                 <span class="export-badge">CSV</span>
-                <h3>Alarm History Export</h3>
-                <p>
+                <span class="export-title">Alarm History Export</span>
+                <span class="export-description">
                     Export alarm history for your allowed scope. If a floor is selected, only that floor is exported.
-                </p>
-            </div>
+                </span>
+            </button>
         </div>
     </div>
 </div>

@@ -6,6 +6,7 @@ const userId = params.get("user_id") || "1";
 let structureData = null;
 let selectedFloorId = null;
 let currentLiveData = null;
+let floorImageObserver = null;
 
 function escapeHtml(value) {
     if (value === null || value === undefined) {
@@ -20,10 +21,15 @@ function escapeHtml(value) {
         .replace(/'/g, "&#039;");
 }
 
-function showError(message) {
-    document.getElementById("viewerArea").innerHTML = `
-        <div class="empty">${escapeHtml(message)}</div>
-    `;
+function showError(message, retry) {
+    const box = document.createElement('div'); box.className = 'empty'; box.setAttribute('role', 'status');
+    const copy = document.createElement('p'); copy.textContent = message; box.append(copy);
+    if (retry) {
+        const button = document.createElement('button'); button.type = 'button'; button.textContent = 'Try again';
+        button.addEventListener('click', retry); box.append(button);
+    }
+    const area = document.getElementById('viewerArea');
+    area.classList.remove('empty'); area.replaceChildren(box);
 }
 
 async function loadStructure() {
@@ -31,7 +37,7 @@ async function loadStructure() {
         const res = await fetch(`/client-portal/${userId}/allowed-structure`);
 
         if (!res.ok) {
-            showError("Could not load client access. Check user_id or permissions.");
+            showError("Could not load your locations. Try again or contact your administrator if access is unavailable.", loadStructure);
             return;
         }
 
@@ -43,7 +49,7 @@ async function loadStructure() {
         drawTree(structureData.structure);
 
     } catch (error) {
-        showError("Could not load client portal data.");
+        showError("Could not connect to your workspace. Check your connection and try again.", loadStructure);
     }
 }
 
@@ -75,6 +81,8 @@ function drawTree(structure) {
                 building.floors.forEach(floor => {
                     const btn = document.createElement("button");
                     btn.className = "floor-btn";
+                    btn.type = 'button';
+                    btn.setAttribute('aria-pressed', 'false');
                     btn.id = "floorBtn_" + floor.id;
 
                     let floorLabel = floor.name || ("Floor " + floor.floor_number);
@@ -106,45 +114,60 @@ function drawPermissions(permissions) {
     const box = document.getElementById("permissions");
 
     box.innerHTML = `
-        <span class="perm on">Level: ${escapeHtml(permissions.access_level)}</span>
-        <span class="perm ${permissions.can_view_devices ? "on" : "off"}">Devices</span>
-        <span class="perm ${permissions.can_view_gateways ? "on" : "off"}">Gateways</span>
-        <span class="perm ${permissions.can_view_alarms ? "on" : "off"}">Alarms</span>
-        <span class="perm ${permissions.can_view_telemetry ? "on" : "off"}">Telemetry</span>
-        <span class="perm ${permissions.can_manage_email_settings ? "on" : "off"}">Email Settings</span>
+        <span class="perm on">Access: ${escapeHtml(permissions.access_level)}</span>
+        <span class="perm ${permissions.can_view_devices ? "on" : "off"}">Devices: ${permissions.can_view_devices ? 'view' : 'no access'}</span>
+        <span class="perm ${permissions.can_view_gateways ? "on" : "off"}">Gateways: ${permissions.can_view_gateways ? 'view' : 'no access'}</span>
+        <span class="perm ${permissions.can_view_alarms ? "on" : "off"}">Alarms: ${permissions.can_view_alarms ? 'view' : 'no access'}</span>
+        <span class="perm ${permissions.can_view_telemetry ? "on" : "off"}">Telemetry: ${permissions.can_view_telemetry ? 'view' : 'no access'}</span>
+        <span class="perm ${permissions.can_manage_email_settings ? "on" : "off"}">Email settings: ${permissions.can_manage_email_settings ? 'manage' : 'no access'}</span>
     `;
 }
 
+let floorRequest = null;
 async function loadFloor(floorId) {
+    floorRequest?.abort();
+    const controller = new AbortController();
+    floorRequest = controller;
     selectedFloorId = floorId;
 
     document.querySelectorAll(".floor-btn").forEach(btn => {
         btn.classList.remove("active");
+        btn.setAttribute('aria-pressed', 'false');
     });
 
     const activeBtn = document.getElementById("floorBtn_" + floorId);
 
     if (activeBtn) {
         activeBtn.classList.add("active");
+        activeBtn.setAttribute('aria-pressed', 'true');
+        document.getElementById('floorTitle').textContent = activeBtn.textContent;
     }
 
-    const res = await fetch(`/client-portal/${userId}/floors/${floorId}/live`);
-
-    if (!res.ok) {
-        showError("You do not have permission to open this floor.");
-        return;
-    }
-
-    currentLiveData = await res.json();
-
-    document.getElementById("floorTitle").innerText =
-        currentLiveData.floor.name || ("Floor " + floorId);
-
-    drawPermissions(currentLiveData.permissions);
-    drawFloor();
+    document.getElementById('detailsBox').style.display = 'none';
+    document.getElementById('permissions').replaceChildren();
+    showError('Loading floor and live readings…');
+    const timeout = setTimeout(() => controller.abort('timeout'), 15000);
+    try {
+        const res = await fetch(`/client-portal/${userId}/floors/${floorId}/live`, { signal: controller.signal });
+        if (floorRequest !== controller) return;
+        if (!res.ok) {
+            showError(res.status === 403 ? 'You do not have permission to open this floor.' : 'Could not load this floor. Please try again.', () => loadFloor(floorId));
+            return;
+        }
+        const data = await res.json();
+        if (floorRequest !== controller) return;
+        currentLiveData = data;
+        document.getElementById('floorTitle').innerText = data.floor.name || ('Floor ' + floorId);
+        drawPermissions(data.permissions);
+        drawFloor();
+    } catch (error) {
+        if (floorRequest !== controller) return;
+        showError(controller.signal.reason === 'timeout' ? 'Loading this floor timed out. Please try again.' : 'Could not connect to this floor. Check your connection and try again.', () => loadFloor(floorId));
+    } finally { clearTimeout(timeout); }
 }
 
 function drawFloor() {
+    floorImageObserver?.disconnect();
     const floor = currentLiveData.floor;
 
     if (!floor.image_path) {
@@ -155,7 +178,7 @@ function drawFloor() {
     document.getElementById("viewerArea").innerHTML = `
         <div id="clientMapLegend" style="margin-bottom:12px"></div>
         <div class="viewer" id="viewer">
-            <img id="floorImage" src="${escapeHtml(floor.image_path)}">
+            <img id="floorImage" src="${escapeHtml(floor.image_path)}" alt="Floor plan: ${escapeHtml(floor.name || 'Selected floor')}">
         </div>
     `;
     DeviceMap.legend(document.getElementById('clientMapLegend'));
@@ -163,13 +186,22 @@ function drawFloor() {
     const img = document.getElementById("floorImage");
 
     img.onload = function() {
+        if (img !== document.getElementById('floorImage')) return;
         drawDevices();
         drawGateways();
     };
 
     img.onerror = function() {
-        showError("Could not load floor image: " + floor.image_path);
+        if (img !== document.getElementById('floorImage')) return;
+        showError('The floor plan image could not be loaded. Please try again.', () => loadFloor(selectedFloorId));
     };
+    if ('ResizeObserver' in window) {
+        floorImageObserver = new ResizeObserver(() => {
+            if (img !== document.getElementById('floorImage') || !img.clientWidth || !img.clientHeight) return;
+            drawDevices(); drawGateways();
+        });
+        floorImageObserver.observe(img);
+    }
 }
 
 function drawDevices() {

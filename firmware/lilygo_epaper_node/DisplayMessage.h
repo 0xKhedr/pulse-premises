@@ -54,11 +54,11 @@ struct State {
     bool hasShown = false;
     uint32_t lastRefreshAt = 0;
 
-    bool due(uint32_t now) const {
+    bool due(uint32_t now, bool statusChanged = false) const {
         if (!hasShown) return true;
         const uint32_t elapsed = now - lastRefreshAt;
         return elapsed >= MaintenanceRefreshMs ||
-               (!equal(desired, shown) && elapsed >= MinimumRefreshMs);
+               ((!equal(desired, shown) || statusChanged) && elapsed >= MinimumRefreshMs);
     }
 
     void rendered(const Message& snapshot, uint32_t now) {

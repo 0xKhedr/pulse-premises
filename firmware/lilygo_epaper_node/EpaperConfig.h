@@ -9,6 +9,11 @@
 #define SBMS_EPAPER_PANEL 1
 #endif
 
+// Office heading from the reference signage; edit these for another office.
+constexpr char EPAPER_ROOM[] = "Rm: C4.313";
+constexpr char EPAPER_NAME[] = "Prof. Tallal Elshabrawy";
+constexpr char EPAPER_ROLE[] = "IET Faculty Dean";
+
 // Dedicated HSPI bus: never change the onboard SX1276's SPI wiring.
 constexpr int EPAPER_CLK = 14;
 constexpr int EPAPER_DIN = 13;

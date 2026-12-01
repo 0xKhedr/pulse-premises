@@ -79,6 +79,41 @@ checks still apply. Re-running preserves changes made in the preview workspace.
 Use `--seed-only` to prepare the sample database without starting a server,
 or `--port 8002` to choose another local port.
 
+### Workspace interface and browser checks
+
+The overview shows device connection states separately from alarm status,
+with next actions for alarms, stale/offline devices, gateway issues and devices
+that have never connected. Refreshes run every 30 seconds while the page is
+visible. Failed updates retain the last successful snapshot and display a
+notice; expired sessions offer a sign-in link.
+
+Use the top-bar search or **Ctrl+K** (**Command+K** on macOS) to find workspace
+tools. Client accounts see client tools only. Search supports arrow keys,
+Enter and Escape. Setup and client-portal tabs support arrow keys, Home and
+End, and their URL fragments can be bookmarked or shared. Mobile navigation
+supports Escape, contains keyboard focus while open and restores focus when
+closed. The client floor map repositions markers when resized and offers a
+retry after loading failures. The question-mark button opens an on-demand
+page guide; real-time alarm notifications link directly to alarm review.
+
+For the optional browser regression suite, start the preview server above,
+install Playwright locally, and run:
+
+```text
+npm install --no-save --package-lock=false playwright
+npx playwright install chromium
+node tools/check_workspace_ui.cjs
+```
+
+The checks use the documented preview accounts, mock failure responses in the
+browser, and do not change portfolio data. Screenshots are written to
+`build/ui-review/`. `SBMS_UI_BASE_URL` overrides the preview address;
+`SBMS_PLAYWRIGHT_MODULE` and `SBMS_CHROMIUM_EXECUTABLE` can select an existing
+Playwright installation and browser. Offline caching is limited to public
+static assets; authenticated pages, API data and uploaded maps are not cached.
+
+### Deployment configuration
+
 Generate `.env` with `python tools/prepare_building.py`, then edit it for your
 environment. `.env.example` documents settings and contains sample credentials.
 

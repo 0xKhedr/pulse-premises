@@ -1,210 +1,70 @@
-document.addEventListener("DOMContentLoaded", function () {
-    // 1. Inject Styles
-    const style = document.createElement('style');
-    style.innerHTML = `
-        .sb-help-fab {
-            position: fixed;
-            bottom: 30px;
-            right: 30px;
-            width: 60px;
-            height: 60px;
-            background: linear-gradient(135deg, #10b981, #34d399); /* Emerald Gradient */
-            color: white;
-            border-radius: 50%;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 28px;
-            font-weight: bold;
-            box-shadow: 0 10px 25px rgba(59, 130, 246, 0.5);
-            cursor: pointer;
-            z-index: 9999;
-            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-            border: 2px solid rgba(255,255,255,0.2);
-        }
-        .sb-help-fab:hover {
-            transform: scale(1.1) rotate(10deg);
-            box-shadow: 0 15px 35px rgba(139, 92, 246, 0.6);
-        }
-        
-        .sb-help-drawer {
-            position: fixed;
-            top: 0;
-            right: -450px;
-            width: 400px;
-            height: 100vh;
-            background: rgba(255, 255, 255, 0.95);
-            backdrop-filter: blur(20px);
-            -webkit-backdrop-filter: blur(20px);
-            border-left: 1px solid rgba(0, 0, 0, 0.1);
-            z-index: 10000;
-            transition: right 0.4s cubic-bezier(0.4, 0, 0.2, 1);
-            box-shadow: -10px 0 30px rgba(0,0,0,0.1);
-            display: flex;
-            flex-direction: column;
-            color: #1e293b;
-            font-family: 'Inter', 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-        }
-        
-        .sb-help-drawer.open {
-            right: 0;
-        }
-
-        .sb-help-header {
-            padding: 25px;
-            background: rgba(248, 250, 252, 1);
-            border-bottom: 1px solid rgba(0, 0, 0, 0.1);
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-        }
-
-        .sb-help-header h2 {
-            margin: 0;
-            font-size: 22px;
-            background: linear-gradient(to right, #059669, #10b981);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-        }
-
-        .sb-help-close {
-            background: transparent;
-            border: none;
-            color: #94a3b8;
-            font-size: 24px;
-            cursor: pointer;
-            transition: color 0.2s;
-        }
-
-        .sb-help-close:hover {
-            color: #0f172a;
-        }
-
-        .sb-help-content {
-            padding: 25px;
-            overflow-y: auto;
-            flex-grow: 1;
-        }
-
-        .sb-help-item {
-            margin-bottom: 24px;
-            background: #ffffff;
-            border: 1px solid #e2e8f0;
-            padding: 18px;
-            border-radius: 12px;
-            box-shadow: 0 4px 6px rgba(0,0,0,0.02);
-        }
-
-        .sb-help-item h3 {
-            margin: 0 0 10px 0;
-            font-size: 16px;
-            color: #0f172a;
-        }
-
-        .sb-help-item p {
-            margin: 0;
-            color: #94a3b8;
-            font-size: 14px;
-            line-height: 1.6;
-        }
-    `;
-    document.head.appendChild(style);
-
-    // 2. Help Content Dictionary based on Paths
-    const helpData = {
-        "/admin": [
-            { title: "Admin Portal", desc: "Welcome to the central hub. From here you can manage all users, clients, and devices across the entire system." },
-            { title: "Navigation", desc: "Use the grid cards below to access the Gateway Monitor, Floor Editors, User Management, and Alarm Settings." }
+/* On-demand help uses the same keyboard behavior as the workspace search. */
+document.addEventListener('DOMContentLoaded', () => {
+    const triggers = [...document.querySelectorAll('[data-help-trigger]')];
+    if (!triggers.length || document.getElementById('workspaceGuide')) return;
+    const content = {
+        '/admin': [
+            ['Read your portfolio', 'Online means a device is communicating. It can still have an active alarm. The connectivity chart separates online, stale, offline and never-connected devices; the next-actions panel links to the relevant tools.'],
+            ['Keep data current', 'The overview refreshes every 30 seconds while visible. If an update fails, the last successful snapshot remains visible with a notice. Use Refresh to retry.'],
+            ['Find your next tool', 'Filter management tools on this page, or press Ctrl+K (Command+K on macOS) to search the workspace.']
         ],
-        "/gateway-monitor": [
-            { title: "What is a Gateway?", desc: "Gateways receive LoRaWAN signals from your sensors and forward them to The Things Network." },
-            { title: "Adding Gateways", desc: "Click 'Create Gateway' to register a new gateway. Ensure the Gateway EUI exactly matches the hardware." },
-            { title: "Gateway Placement", desc: "Click 'Placement' on any active gateway to visually place it on your building's floor map." }
+        '/admin/setup': [
+            ['Build your estate', 'Create a client, then a site, building and floor. Devices must belong to a valid floor; rooms are optional.'],
+            ['Add your maps', 'Upload a site map or floor plan in the relevant section, then use the map editors to draw building footprints or rooms. Use placement tools to position devices and gateways.'],
+            ['Move between sections', 'Choose a section tab, or use the Left and Right arrow keys while a tab is focused. You can bookmark the current section using its URL.']
         ],
-        "/provision-options": [
-            { title: "Device Provisioning", desc: "Provisioning a device links its physical hardware (via DevEUI) to this system through TTN." },
-            { title: "Assigning Profiles", desc: "When provisioning, you must select a Sensor Profile. This profile tells the system how to decode the sensor's raw data." }
+        '/client-portal': [
+            ['Explore your spaces', 'Choose a floor from Allowed Locations to see its map. Select a device to open its details. Your administrator controls which locations and readings are available to you.'],
+            ['Understand device states', 'The map legend explains connection and alert colors. Hover or focus a device marker for its details. Offline status takes priority over alarms on the map.'],
+            ['Download reports', 'The Exports tab contains reports for your allowed areas only. Selecting a floor limits the alarm-history export to that floor. The Activity Log tab shows recent events.']
         ],
-        "/admin-alarms": [
-            { title: "Alarm Settings", desc: "Alarms automatically trigger when a sensor's telemetry crosses a predefined threshold (e.g. Temperature > 30)." },
-            { title: "Recipients", desc: "Add email addresses to the recipients list to ensure your team is instantly notified when an alarm occurs." }
+        '/floor-live-view': [
+            ['Choose a floor', 'Use the location controls to choose a floor and load its plan. Hover or focus a device to inspect its readings, connection state and last-seen time.'],
+            ['Read the legend', 'Device colors distinguish online, offline, alert and stale readings. Offline status takes priority over alerts. Open a device to review its details.']
         ],
-        "/admin-setup-asset-management": [
-            { title: "Hierarchy Setup", desc: "Assets are organized as Sites > Buildings > Floors > Rooms. You must build this hierarchy before placing sensors." },
-            { title: "Visual Mapping", desc: "Upload a floorplan image to any Floor. Later, you can drag and drop devices onto this map for real-time visualization." }
+        '/gateway-monitor': [
+            ['Check connectivity', 'Review gateway status and recent uplinks. If a gateway is offline, check its power, network connection and network-server configuration.'],
+            ['Place your gateways', 'Use the gateway placement tool to associate network hardware with the correct location on your maps.']
         ],
-        "/sensor-catalog-manager": [
-            { title: "Sensor Profiles", desc: "A profile maps raw Hex payload bytes to human-readable variables (like Temperature, Humidity, Occupancy)." },
-            { title: "Creating Profiles", desc: "You can create Simple profiles for standard telemetry, or Advanced profiles with custom Javascript decoders." }
+        '/admin/alarms': [
+            ['Review events', 'Inspect the device, severity and message before acknowledging or resolving an alarm. Acknowledging records that an event has been seen; resolution records that it has been addressed.'],
+            ['Configure notifications', 'Use Alarm settings to manage notification recipients and templates. Sensor profiles define the rules that evaluate readings.']
         ],
-        "/client": [
-            { title: "Client Portal", desc: "Clients can only view the buildings and floors explicitly assigned to them by an Administrator." },
-            { title: "Live View", desc: "Click on any Floor to view the live interactive map showing current sensor statuses and active alarms." }
+        '/sensor-profile-manager': [
+            ['Match the firmware', 'Sensor profiles describe payload decoding, telemetry fields and alarm rules. Choose a profile that matches the firmware running on your device.'],
+            ['Change a device profile', 'Open Devices and use Change profile. Check the decoder synchronization result and retry synchronization if the network server was unavailable.']
         ],
-        "default": [
-            { title: "Need Help?", desc: "You are currently on a page with standard functionality. Use the top navigation bar to return to your main dashboard." }
+        '/sensor-catalog-manager': [
+            ['Register sensor models', 'The catalog describes supported sensor hardware. Payload decoding and alarm rules are managed separately under Sensor profiles.']
         ]
     };
-
-    // 3. Find relevant content
-    const currentPath = window.location.pathname;
-    let pageContent = helpData["default"];
-    
-    const sortedPaths = Object.keys(helpData)
-        .filter(p => p !== 'default')
-        .sort((a, b) => b.length - a.length);
-    
-    for (const path of sortedPaths) {
-        if (currentPath.startsWith(path) && path !== "/") {
-            pageContent = helpData[path];
-            break;
-        }
-    }
-
-    // 4. Create UI Elements
-    const fab = document.createElement('div');
-    fab.className = 'sb-help-fab';
-    fab.innerHTML = '?';
-    document.body.appendChild(fab);
-
-    const drawer = document.createElement('div');
-    drawer.className = 'sb-help-drawer';
-    
-    let itemsHtml = pageContent.map(item => `
-        <div class="sb-help-item">
-            <h3>${item.title}</h3>
-            <p>${item.desc}</p>
-        </div>
-    `).join('');
-
-    drawer.innerHTML = `
-        <div class="sb-help-header">
-            <h2>Page Guide</h2>
-            <button class="sb-help-close">&times;</button>
-        </div>
-        <div class="sb-help-content">
-            ${itemsHtml}
-            <div class="sb-help-item" style="margin-top: 40px; background: #ecfdf5; border-color: #a7f3d0;">
-                <h3 style="color: #059669;">Contact Support</h3>
-                <p style="color: #064e3b;">If you need further assistance, please contact your system administrator.</p>
-            </div>
-        </div>
-    `;
-    document.body.appendChild(drawer);
-
-    // 5. Interactions
-    fab.addEventListener('click', () => {
-        drawer.classList.add('open');
+    const topics = content[location.pathname] || [
+        ['Work in your workspace', 'Use the sidebar to move between monitoring and management tools. Press Ctrl+K (Command+K on macOS) to find a page.'],
+        ['Use the keyboard', 'Press Tab to move through controls. Use the Left and Right arrow keys to switch section tabs, and Escape to close search or mobile navigation.']
+    ];
+    const guide = document.createElement('dialog');
+    guide.id = 'workspaceGuide'; guide.className = 'workspace-guide'; guide.setAttribute('aria-labelledby', 'workspaceGuideTitle');
+    const header = document.createElement('header');
+    const heading = document.createElement('h2'); heading.id = 'workspaceGuideTitle'; heading.textContent = 'Page guide';
+    const close = document.createElement('button'); close.type = 'button'; close.className = 'secondary-button'; close.textContent = 'Close';
+    header.append(heading, close); guide.append(header);
+    topics.forEach(([title, description]) => {
+        const section = document.createElement('section');
+        const titleEl = document.createElement('h3'); titleEl.textContent = title;
+        const copy = document.createElement('p'); copy.textContent = description;
+        section.append(titleEl, copy); guide.append(section);
     });
-
-    const closeBtn = drawer.querySelector('.sb-help-close');
-    closeBtn.addEventListener('click', () => {
-        drawer.classList.remove('open');
-    });
-
-    document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape' && drawer.classList.contains('open')) {
-            drawer.classList.remove('open');
-        }
+    const footer = document.createElement('footer'); footer.textContent = 'For account access or building configuration help, contact your system administrator.';
+    guide.append(footer); document.body.append(guide);
+    let opener = null;
+    triggers.forEach(trigger => trigger.addEventListener('click', () => {
+        opener = trigger; guide.showModal(); document.body.classList.add('guide-open'); close.focus();
+    }));
+    close.addEventListener('click', () => guide.close());
+    guide.addEventListener('close', () => { document.body.classList.remove('guide-open'); opener?.focus(); });
+    guide.addEventListener('click', event => {
+        if (event.target !== guide) return;
+        const rect = guide.getBoundingClientRect();
+        if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) guide.close();
     });
 });

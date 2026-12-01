@@ -10,6 +10,7 @@ document.addEventListener("DOMContentLoaded", function () {
             display: flex;
             flex-direction: column;
             gap: 10px;
+            max-width: calc(100vw - 32px);
         }
 
         .sb-toast {
@@ -18,13 +19,13 @@ document.addEventListener("DOMContentLoaded", function () {
             box-shadow: 0 10px 25px rgba(0,0,0,0.1);
             border-radius: 8px;
             padding: 16px 20px;
-            width: 320px;
+            width: min(320px, calc(100vw - 32px));
             transform: translateX(120%);
             transition: transform 0.4s cubic-bezier(0.4, 0, 0.2, 1);
             display: flex;
             flex-direction: column;
             gap: 6px;
-            cursor: pointer;
+            cursor: default;
         }
 
         .sb-toast.show {
@@ -53,6 +54,8 @@ document.addEventListener("DOMContentLoaded", function () {
             border: none;
             font-size: 18px;
             cursor: pointer;
+            min-width: 44px;
+            min-height: 44px;
         }
         
         .sb-toast-close:hover {
@@ -68,13 +71,16 @@ document.addEventListener("DOMContentLoaded", function () {
     function showToast(title, deviceName, ruleName) {
         const toast = document.createElement('div');
         toast.className = 'sb-toast';
+        toast.setAttribute('role', 'alert');
         
         const titleDiv = document.createElement('div');
         titleDiv.className = 'sb-toast-title';
         const titleSpan = document.createElement('span');
-        titleSpan.textContent = '⚠️ ' + title;
+        titleSpan.textContent = title;
         const closeButton = document.createElement('button');
         closeButton.className = 'sb-toast-close';
+        closeButton.type = 'button';
+        closeButton.setAttribute('aria-label', 'Dismiss alarm notification');
         closeButton.innerHTML = '&times;';
         titleDiv.appendChild(titleSpan);
         titleDiv.appendChild(closeButton);
@@ -92,6 +98,9 @@ document.addEventListener("DOMContentLoaded", function () {
         
         toast.appendChild(titleDiv);
         toast.appendChild(msgDiv);
+        const action = document.createElement('a');
+        action.href = '/admin/alarms'; action.textContent = 'Review alarms';
+        action.style.color = '#245bdb'; toast.append(action);
         
         toastContainer.appendChild(toast);
         void toast.offsetWidth;
@@ -103,14 +112,16 @@ document.addEventListener("DOMContentLoaded", function () {
             setTimeout(() => toast.remove(), 400);
         };
         
-        setTimeout(() => {
+        const expire = () => {
+            if (toast.matches(':hover, :focus-within')) { setTimeout(expire, 4000); return; }
             if(toast.parentElement) {
                 toast.classList.remove('show');
                 setTimeout(() => {
                     if(toast.parentElement) toast.remove();
                 }, 400);
             }
-        }, 6000);
+        };
+        setTimeout(expire, 12000);
     }
 
     // Connect WebSocket

@@ -102,13 +102,30 @@ Use **Device Management → Send downlink** for the joined device:
 - Example: `Room 308` followed by a newline and `Meeting at 14:00`.
 - Leave **confirmed** off, then queue the message and wait for an uplink.
 
-The title is red, the nickname is black, and the body uses the selected color
-on a white background. Body text wraps at 30 characters and supports up to
-eight lines, including explicit newlines. CRLF is normalized. Oversize text,
+The screen follows the supplied office sign: a large black `Rm: C4.313`
+heading, `Prof. Tallal Elshabrawy`, `IET Faculty Dean`, and the 80 x 80 GUC
+logo at the top right (including the reference's gray dithering). Edit the
+three heading strings in `EpaperConfig.h` for another office. The downlink
+body replaces the office availability message and uses the selected color
+on white. There are no T/R/B counters or battery readings on the e-paper.
+
+Body text normally uses the reference's FreeMonoBold12pt font, wrapping at
+28 characters with up to five lines below the heading. Messages requiring
+more lines use FreeMonoBold9pt, wrapping at 30 characters with up to eight
+lines. Explicit newlines are supported. CRLF is normalized. Oversize text,
 too many lines, non-ASCII glyphs (including Arabic/accented text), and other
 control bytes are rejected without replacing the last valid message. Other
 ports do not change the body. Hex/Base64 input must decode to the same text
 bytes. This version sends text, not arbitrary images or mixed-color markup.
+
+A ruled footer shows, for example,
+`LoRaWAN ONLINE | EU868 SF7 | Text:21 | Poll:60s`.
+`Text` identifies the displayed body's FPort; `ONLINE` means an uplink/RX
+transaction completed, not a guarantee of current gateway reachability.
+The footer is a snapshot at the last full refresh. Status changes follow
+the same 180-second minimum refresh interval as message changes; transient
+join/TX/RX states remain available on the OLED/Serial. The e-paper still
+waits until joined and outside pending radio operations before refreshing.
 
 The same operation is available through the existing administrator API:
 
@@ -139,7 +156,8 @@ panel after a full refresh. The ESP32 stays awake to maintain its LoRaWAN
 session; this is not a whole-board deep-sleep implementation.
 
 There is at least **180 seconds between refreshes**, independently of polls.
-Identical text/color does not trigger another refresh or flash write. Updates
+Identical text/color does not trigger another flash write or message refresh;
+a changed footer can trigger a refresh after the same minimum interval. Updates
 received during that interval replace the pending message; the latest one is
 displayed when eligible. An unchanged screen gets a maintenance refresh after
 24 hours of continuous operation. A restart redraws the saved message after
@@ -155,11 +173,14 @@ enforcement is disabled by this sketch.
 
 ## Validation status
 
-Host tests exercise the actual payload parser, refresh timing (including timer
-rollover), poll bytes, and rejected/busy transmit retries. A full ESP32 build
-was attempted but blocked by sandbox toolchain access, and elevated access was
-declined. The sketch has not been compiled for the board or tested on the
-physical display. Run the build above after selecting the matching panel.
+Host tests exercise the actual payload parser, message/font selection,
+refresh timing (including footer-only changes and timer rollover), poll
+bytes, and rejected/busy transmit retries. Both tests pass. Rendered previews
+using the supplied logo and the installed GFX font bitmaps were inspected
+for the normal and eight-line layouts. A full ESP32 build was attempted but
+blocked by sandbox toolchain access, and elevated access was declined. The
+sketch has not been compiled for the board or tested on the physical display.
+Run the build above after selecting the matching panel.
 
 ## References
 
