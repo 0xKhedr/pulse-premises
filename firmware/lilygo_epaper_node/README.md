@@ -48,18 +48,18 @@ pulse are used for both adapter revisions.
 Check the panel model on the ribbon/back label and choose it in the
 **E-paper panel** selector on the device's Wi-Fi setup page at **192.168.4.1**:
 
-| Setting | Panel | GxEPD2 driver |
-| --- | --- | --- |
-| `1` (default) | GDEW042Z15 / IL0398, older 4.2-inch (B) | `GxEPD2_420c` |
-| `2` | GDEQ042Z21 / UC8276 | `GxEPD2_420c_Z21` |
-| `3` | GDEY042Z98 / SSD1683 | `GxEPD2_420c_GDEY042Z98` |
-| `4` | GDEY042T81 / SSD1683, black/white | `GxEPD2_420_GDEY042T81` |
-| `5` | GYE042A87 / SSD1683, black/white (HINK-E042-A07-FPC-A1) | `GxEPD2_420_GYE042A87` |
+| Setting | Setup label | Panel | GxEPD2 driver |
+| --- | --- | --- | --- |
+| `1` (default) | Rev 2.1 color | GDEW042Z15 / IL0398 | `GxEPD2_420c` |
+| `3` | Rev 2.2 color | GDEY042Z98 / SSD1683 | `GxEPD2_420c_GDEY042Z98` |
+| `5` | Rev 2.2 black and white | GYE042A87 / SSD1683 (HINK-E042-A07-FPC-A1) | `GxEPD2_420_GYE042A87` |
 
-Settings 1-3 use the three-color wrapper; settings 4-5 use the monochrome
-wrapper. On a Rev 2.2 black/white module, select 4 for GDEY042T81 or 5 for
-GYE042A87, according to its panel/ribbon label. For a black/white/red module,
-select 1-3 by its panel model. One firmware includes all five drivers and
+Profiles 1 and 3 use the three-color wrapper; profile 5 uses the monochrome
+wrapper. These are the project's setup preset names for the panel/controller
+mappings above. Profiles 2 and 4 have been removed. The remaining IDs stay
+unchanged, preserving saved selections of 1, 3 and 5. A saved selection of
+2 or 4 falls back to the configured factory default until a supported profile
+is saved in setup. One firmware includes all three drivers and
 allocates a framebuffer only for the selected panel. Confirming setup saves
 the choice in `sbms/epaper_panel` NVS, so it survives resets and power loss.
 The saved option is preselected whenever setup is reopened. A changed panel
@@ -68,10 +68,10 @@ loaded on the next boot. Changing panels does not require reflashing.
 
 The factory default remains 1 for existing installations. `SBMS_EPAPER_PANEL`
 in `EpaperConfig.h` changes the default only when no valid saved option exists.
-For example, to ship devices with a GDEY042T81 default:
+For example, to ship devices with a Rev 2.2 black and white default:
 
 ```cpp
-#define SBMS_EPAPER_PANEL 4
+#define SBMS_EPAPER_PANEL 5
 ```
 
 Startup Serial output reports the selected setting and color capability.
@@ -257,7 +257,7 @@ Host tests exercise the actual payload parser, message/font selection,
 refresh timing, poll bytes, transmit retries, sleep/wake scheduling, RTC
 integrity, and retained LoRaWAN session state. Rendering checks cover both
 text ports and both logo layers on monochrome and three-color panels. The
-actual setup page/save handlers run with simulated NVS to check all five
+actual setup page/save handlers run with simulated NVS to check all three
 selections, reboot persistence, preselection, invalid input, duplicate saves,
 and storage failures. Run them with:
 

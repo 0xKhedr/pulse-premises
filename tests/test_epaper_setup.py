@@ -111,15 +111,20 @@ void checkPage(unsigned panel) {
     assert(page.find("value='" + std::to_string(panel) + "'") != std::string::npos);
     assert(page.find("value=\"Office\"") != std::string::npos);
     assert(page.find("__PANEL__") == std::string::npos && page.find("__NICK__") == std::string::npos);
-    for (unsigned option = 1; option <= 5; ++option)
-        assert(page.find("<option value=\"" + std::to_string(option) + "\">") != std::string::npos);
+    for (unsigned option = 1; option <= 5; ++option) {
+        const bool listed = page.find("<option value=\"" + std::to_string(option) + "\">") != std::string::npos;
+        assert(listed == (option == 1 || option == 3 || option == 5));
+    }
+    assert(page.find("<option value=\"1\">Rev 2.1 color</option>") != std::string::npos);
+    assert(page.find("<option value=\"3\">Rev 2.2 color</option>") != std::string::npos);
+    assert(page.find("<option value=\"5\">Rev 2.2 black and white</option>") != std::string::npos);
 }
 int main() {
     loadEpaperPanel(); assert(epaperPanelSetting == SBMS_EPAPER_PANEL);
     checkPage(SBMS_EPAPER_PANEL);
-    // All five drivers are available from the same firmware. A change persists
+    // All three profiles are available from the same firmware. A change persists
     // before restart and is used after reboot, without changing the nickname.
-    for (unsigned panel = 1; panel <= 5; ++panel) {
+    for (unsigned panel : {1u, 3u, 5u}) {
         const uint8_t old = epaperPanelSetting;
         const unsigned before = restarts;
         submit(std::to_string(panel).c_str());
@@ -135,7 +140,7 @@ int main() {
     }
     const auto saved = flash;
     unsigned priorWrites = writes, priorNicknames = nicknameSaves, priorCredentials = credentialSaves;
-    for (const char* bad : {"0", "6", "-1", "04", "260", "4junk", "4.0"}) {
+    for (const char* bad : {"0", "2", "4", "6", "-1", "03", "260", "3junk", "3.0"}) {
         submit(bad);
         assert(provisioningServer.status == 400 && !provisioningComplete);
         assert(flash == saved && writes == priorWrites && nicknameSaves == priorNicknames);
@@ -144,25 +149,25 @@ int main() {
     // Missing/blank selectors from older clients preserve the active setting.
     submit(nullptr); submit(" \t");
     assert(provisioningComplete && writes == priorWrites);
-    submit("4", "bad <name>"); assert(provisioningServer.status == 400 && writes == priorWrites);
-    credentialsValid = false; submit("4");
+    submit("3", "bad <name>"); assert(provisioningServer.status == 400 && writes == priorWrites);
+    credentialsValid = false; submit("3");
     assert(provisioningServer.status == 400 && !provisioningComplete && writes == priorWrites);
     credentialsValid = true;
     priorNicknames = nicknameSaves;
     const unsigned priorRestarts = restarts;
-    failOpen = true; submit("4");
+    failOpen = true; submit("3");
     assert(provisioningServer.status == 500 && !provisioningComplete && writes == priorWrites);
-    failOpen = false; failWrite = true; submit("4");
+    failOpen = false; failWrite = true; submit("3");
     assert(provisioningServer.status == 500 && !provisioningComplete);
     assert(flash == saved && nicknameSaves == priorNicknames && restarts == priorRestarts);
-    failWrite = false; submit(" 4 "); loadEpaperPanel(); assert(epaperPanelSetting == 4);
+    failWrite = false; submit(" 3 "); loadEpaperPanel(); assert(epaperPanelSetting == 3);
     // Reject corrupt/out-of-range NVS before narrowing to uint8_t.
-    const uint32_t corruptSettings[] = {0, 6, 260, UINT32_MAX};
+    const uint32_t corruptSettings[] = {0, 2, 4, 6, 260, UINT32_MAX};
     for (uint32_t corrupt : corruptSettings) {
         flash["epaper_panel"] = corrupt; loadEpaperPanel();
         assert(epaperPanelSetting == SBMS_EPAPER_PANEL);
     }
-    failOpen = true; epaperPanelSetting = 4; loadEpaperPanel();
+    failOpen = true; epaperPanelSetting = 3; loadEpaperPanel();
     assert(epaperPanelSetting == SBMS_EPAPER_PANEL);
     // Nicknames set over Serial may contain HTML; prefill must escape it.
     strcpy(nickname, "A\"<&>"); handleProvisionRoot();

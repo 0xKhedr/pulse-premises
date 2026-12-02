@@ -456,14 +456,12 @@ button:disabled{background:#475569}
        maxlength="48" placeholder="display_floor3_308" value="__NICK__" required>
 <label for="p">E-paper panel</label>
 <select id="p" name="epaper_panel" required>
-<option value="1">Black/white/red - GDEW042Z15</option>
-<option value="2">Black/white/red - GDEQ042Z21</option>
-<option value="3">Black/white/red - GDEY042Z98</option>
-<option value="4">Black/white - GDEY042T81</option>
-<option value="5">Black/white - GYE042A87</option>
+<option value="1">Rev 2.1 color</option>
+<option value="3">Rev 2.2 color</option>
+<option value="5">Rev 2.2 black and white</option>
 </select>
-<p style="margin:8px 0 0">Match the model on the panel or ribbon label.
-Rev 2.2 alone does not identify it. A panel change restarts the device.</p>
+<p style="margin:8px 0 0">Choose the profile for your screen.
+A panel change restarts the device.</p>
 <p style="margin:20px 0 12px">Optional LoRaWAN credentials. Leave any field blank
 to keep its current value. Enter hexadecimal values in the order shown by your network server.</p>
 <label for="d">DevEUI (optional, 16 hex characters)</label>
