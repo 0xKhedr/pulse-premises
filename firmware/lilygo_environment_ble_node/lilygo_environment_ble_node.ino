@@ -1,5 +1,5 @@
 /* Real temperature/humidity over authenticated BLE advertisements.
- * ESP32, SDA21/SCL22; SHT2x/3x/4x, AHT10/20, BME280. No LoRaWAN radio or OLED.
+ * ESP32, SDA21/SCL22; SHT2x/3x/4x, AHT10/20, BME280. OLED + Wi-Fi setup.
  * NimBLE-Arduino 2.5.x. A LilyGO bridge forwards these frames on FPort 30.
  */
 #include <Arduino.h>
@@ -12,12 +12,23 @@
 #include <SHTSensor.h>
 #include <Adafruit_AHTX0.h>
 #include <Adafruit_BME280.h>
+#include <Adafruit_SSD1306.h>
 #include "BleAuth.h"
+#include "BleScreen.h"
+#include "BleSetup.h"
 
 RTC_DATA_ATTR static uint64_t nextSequence = 0;
 RTC_DATA_ATTR static uint64_t sequenceLimit = 0;
 RTC_DATA_ATTR static uint32_t sequenceMagic = 0;
 static uint32_t intervalSeconds = 30;
+static BleSetup::Portal setupPortal(false);
+static Adafruit_SSD1306 display(128, 64, &Wire, -1);
+static bool oledReady = false;
+static char sensorIdText[13] = "";
+
+static void showSensorSetup(const char* ssid, const char* password) {
+    if (oledReady) BleScreen::draw(display, BleScreen::setup(false, sensorIdText, ssid, password));
+}
 
 // An address alone does not identify a sensor: each driver validates it.
 enum class EnvironmentalSensor { NONE, SHT, AHT, BME280 };
@@ -44,7 +55,7 @@ static void scanI2CBus() {
         if (!i2cAddressResponds(address)) continue;
         ++found;
         Serial.printf("[I2C] Found 0x%02X%s\n", address,
-                      address == 0x3C ? " (onboard OLED, disabled)" : "");
+                      address == 0x3C ? " (onboard OLED)" : "");
     }
     if (!found) Serial.println(F("[I2C] No devices found. Check power and wiring."));
 }
@@ -204,24 +215,42 @@ static void coldBootConsole() {
 
 void setup() {
     Serial.begin(115200);
-    uint8_t identity[6];
-    if (esp_read_mac(identity,ESP_MAC_WIFI_STA)!=ESP_OK) { Serial.println(F("MAC unavailable")); while(true) delay(1000); }
-    Serial.print(F("[BLE SENSOR ID] ")); for (auto b:identity) Serial.printf("%02X",b); Serial.println();
-    Preferences prefs;
-    if (prefs.begin("sbms_ble",true)) {
-        const uint32_t saved=prefs.getUInt("interval",30);
-        if (saved>=30 && saved<=86400) intervalSeconds=saved;
-        prefs.end();
-    }
-    if (esp_sleep_get_wakeup_cause()!=ESP_SLEEP_WAKEUP_TIMER) coldBootConsole();
     Wire.begin(21,22); Wire.setTimeOut(50);
-    Wire.beginTransmission(0x3C); Wire.write(uint8_t(0)); Wire.write(uint8_t(0xAE)); Wire.endTransmission();
+    Wire.beginTransmission(0x3C);
+    oledReady = Wire.endTransmission() == 0
+        && display.begin(SSD1306_SWITCHCAPVCC, 0x3C, true, false);
+    if (!oledReady) Serial.println(F("[OLED] Unavailable; continuing with Serial and Wi-Fi setup."));
+    uint8_t identity[6];
+    if (esp_read_mac(identity,ESP_MAC_WIFI_STA)!=ESP_OK) {
+        Serial.println(F("MAC unavailable"));
+        if (oledReady) BleScreen::draw(display, BleScreen::sensor("", "Hardware error", false, 0, 0, "MAC unavailable", intervalSeconds));
+        while(true) delay(1000);
+    }
+    for (unsigned i = 0; i < 6; ++i) snprintf(sensorIdText + i * 2, 3, "%02X", identity[i]);
+    Serial.print(F("[BLE SENSOR ID] ")); for (auto b:identity) Serial.printf("%02X",b); Serial.println();
+    setupPortal.identity = sensorIdText;
+    setupPortal.load();
+    intervalSeconds = setupPortal.interval;
+    if (oledReady) BleScreen::draw(display, BleScreen::sensor(sensorIdText, "Starting...", false, 0, 0, "Double RST for setup", intervalSeconds));
+    if (setupPortal.requested(esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER, coldBootConsole)) {
+        if (!setupPortal.run(showSensorSetup)) {
+            if (oledReady) BleScreen::draw(display, BleScreen::sensor(sensorIdText, "Setup error", false, 0, 0, "Wi-Fi setup failed", intervalSeconds));
+            while (true) delay(1000);
+        }
+        ESP.restart();
+        return;
+    }
+    WiFi.mode(WIFI_OFF);
     if (esp_sleep_get_wakeup_cause()!=ESP_SLEEP_WAKEUP_TIMER) scanI2CBus();
     float temperature=NAN,humidity=NAN;
     uint64_t counter;
-    if (readEnvironmentalSensor(temperature,humidity) && reserveSequence(counter)) {
+    const bool measured = readEnvironmentalSensor(temperature,humidity);
+    bool advertised = false;
+    const char* phase = measured ? "Counter save failed" : "Check sensor wiring";
+    if (measured && reserveSequence(counter)) {
         uint8_t manufacturer[BleRelay::FrameSize+2]={0xFF,0xFF};
         BleRelay::body(manufacturer+2,identity,counter,int16_t(lroundf(temperature*10)),uint8_t(lroundf(humidity*2)));
+        phase = "BLE signing failed";
         if (BleRelay::sign(manufacturer+2)) {
             NimBLEDevice::init("");
             auto* advertiser=NimBLEDevice::getAdvertising();
@@ -233,20 +262,36 @@ void setup() {
             advertiser->setAdvertisementData(data);
             advertiser->setMinInterval(160); advertiser->setMaxInterval(240);
             if (advertiser->start()) {
+                advertised = true;
+                if (oledReady) BleScreen::draw(display, BleScreen::sensor(sensorIdText, sensorName, true,
+                    temperature, humidity, "BLE: ADVERTISING", intervalSeconds));
                 Serial.printf("[BLE] Sample %llu: %.1f C, %.1f %%RH\n",(unsigned long long)counter,temperature,humidity);
                 delay(3000);
                 advertiser->stop();
-            } else Serial.println(F("[BLE] Advertising failed; no sample broadcast."));
+            } else {
+                phase = "Advertising failed";
+                Serial.println(F("[BLE] Advertising failed; no sample broadcast."));
+            }
             NimBLEDevice::deinit(true);
         }
     } else Serial.println(F("[BLE] No valid measurement or counter reservation; no fabricated data sent."));
-    Wire.end();
+    if (!advertised && oledReady) {
+        BleScreen::draw(display, BleScreen::sensor(sensorIdText, sensorName, measured,
+            temperature, humidity, phase, intervalSeconds));
+        delay(3000);
+    }
     Serial.printf("[SLEEP] %lu seconds until next measurement\n",(unsigned long)intervalSeconds);
     Serial.flush();
     const uint64_t elapsed=uint64_t(millis())*1000ULL;
     const uint64_t period=uint64_t(intervalSeconds)*1000000ULL;
     const uint64_t sleepUs=period>elapsed ? period-elapsed : 1000000ULL;
-    if (esp_sleep_enable_timer_wakeup(sleepUs)==ESP_OK) esp_deep_sleep_start();
+    if (esp_sleep_enable_timer_wakeup(sleepUs)==ESP_OK) {
+        if (oledReady) display.ssd1306_command(SSD1306_DISPLAYOFF);
+        Wire.end();
+        esp_deep_sleep_start();
+    }
     Serial.println(F("Wake timer unavailable; reset to retry."));
+    if (oledReady) BleScreen::draw(display, BleScreen::sensor(sensorIdText, sensorName, measured,
+        temperature, humidity, "Wake timer failed", intervalSeconds));
 }
 void loop() { delay(1000); }

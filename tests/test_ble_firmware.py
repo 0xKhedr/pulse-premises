@@ -68,7 +68,7 @@ int main() {
 
 
 def test_both_sketches_share_protocol_and_secret_generation_is_idempotent(tmp_path, capsys):
-    for name in ("BleRelayProtocol.h", "BleAuth.h"):
+    for name in ("BleRelayProtocol.h", "BleAuth.h", "BleScreen.h", "BleSetup.h"):
         assert (GATEWAY / name).read_bytes() == (SENSOR / name).read_bytes()
     env = tmp_path / ".env"
     env.write_text("LORAWAN_APP_KEY=do-not-change\n", encoding="utf-8")

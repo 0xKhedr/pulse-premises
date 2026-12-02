@@ -1,5 +1,5 @@
 /* BLE environment advertisements -> LoRaWAN Class A, TTGO LoRa32 V2.1.
- * NimBLE-Arduino 2.5.x; MCCI LMIC EU868/SX1276. No OLED, no Wi-Fi.
+ * NimBLE-Arduino 2.5.x; MCCI LMIC EU868/SX1276. OLED status + Wi-Fi setup.
  * One latest sample per sensor, max 32 sensors, one uplink per configured
  * interval (default 60s). LMIC retains normal duty-cycle enforcement/ADR.
  */
@@ -11,6 +11,9 @@
 #include <esp_mac.h>
 #include <lmic.h>
 #include <hal/hal.h>
+#include <Adafruit_SSD1306.h>
+#include "BleScreen.h"
+#include "BleSetup.h"
 #include "BleAuth.h"
 #include "SendRateConfig.h"
 #include "lorawan_credentials.h"
@@ -19,7 +22,7 @@
 #error "Configure LMIC for EU868 and SX1276."
 #endif
 
-struct OtaaCredentials { uint8_t joinEui[8], appKey[16], devEui[8]; };
+using OtaaCredentials = BleSetup::Credentials;
 static OtaaCredentials credentials = {{SBMS_JOIN_EUI_LSB_BYTES}, {SBMS_APP_KEY_BYTES}, {}};
 static const uint8_t euiMask[] = {SBMS_DEV_EUI_XOR_LSB_BYTES};
 static uint8_t (&devEui)[8] = credentials.devEui;
@@ -40,6 +43,42 @@ static size_t sendingSlot = BleRelay::Slots;
 static uint64_t sendingSequence = 0;
 static uint8_t pendingConfig[6];
 static bool configPending = false;
+static BleSetup::Portal setupPortal(true);
+static Adafruit_SSD1306 display(128, 64, &Wire, -1);
+static bool oledReady = false;
+static char devEuiText[17] = "";
+static const char* radioState = "STARTING";
+static uint32_t completedTransmissions = 0;
+
+static void showGatewayMessage(const char* message) {
+    if (!oledReady) return;
+    BleScreen::Page page;
+    page.title = "BLE GATEWAY";
+    snprintf(page.rows[0], 22, "%.21s", message);
+    snprintf(page.rows[1], 22, "EUI %.16s", devEuiText);
+    BleScreen::draw(display, page);
+}
+
+static void showGatewaySetup(const char* ssid, const char* password) {
+    if (oledReady) BleScreen::draw(display, BleScreen::setup(true, devEuiText, ssid, password));
+}
+
+static void refreshGatewayScreen(bool force = false) {
+    if (!oledReady) return;
+    const uint32_t now = millis();
+    static uint32_t lastDrawAt = 0;
+    if (!force && (uint32_t(now - lastDrawAt) < 1000 || (LMIC.opmode & OP_TXRXPEND)
+                   || os_queryTimeCriticalJobs(sec2osticks(2)))) return;
+    BleScreen::Reception rx;
+    portENTER_CRITICAL(&sampleLock);
+    rx = BleScreen::reception(samples, now);
+    portEXIT_CRITICAL(&sampleLock);
+    const auto page = BleScreen::gateway(nickname, devEuiText, radioState,
+        scanner && scanner->isScanning(), completedTransmissions, scheduled,
+        nextSendAt, intervalSeconds, now, rx, !force && (now / 5000) % 2 != 0);
+    BleScreen::draw(display, page);
+    lastDrawAt = now;
+}
 
 class SensorScan : public NimBLEScanCallbacks {
     void onResult(const NimBLEAdvertisedDevice* device) override {
@@ -91,11 +130,14 @@ void onEvent(ev_t event) {
     switch (event) {
         case EV_JOINED:
             joined = true;
+            radioState = "JOINED";
             LMIC_setLinkCheckMode(0);
             LMIC_setAdrMode(1);
             Serial.println(F("[LORA] Joined; approve this device as an intermediate bridge in SBMS."));
             break;
         case EV_TXCOMPLETE:
+            ++completedTransmissions;
+            radioState = "JOINED";
             portENTER_CRITICAL(&sampleLock);
             samples.sent(sendingSlot, sendingSequence);
             portEXIT_CRITICAL(&sampleLock);
@@ -111,6 +153,7 @@ void onEvent(ev_t event) {
             scheduleSend();
             break;
         case EV_TXCANCELED:
+            radioState = "TX RETRY";
             txActive = false;
             sendingSlot = BleRelay::Slots;
             nicknamePending = true;
@@ -118,7 +161,17 @@ void onEvent(ev_t event) {
             break;
         case EV_JOINING:
             joined = false;
+            radioState = "JOINING";
             Serial.println(F("[LORA] Joining; accept the join in SBMS discovery."));
+            break;
+        case EV_JOIN_FAILED:
+            radioState = "JOIN FAILED";
+            break;
+        case EV_JOIN_TXCOMPLETE:
+            radioState = "JOIN RETRY";
+            break;
+        case EV_TXSTART:
+            radioState = joined ? "TX / RX" : "JOINING";
             break;
         default: break;
     }
@@ -155,34 +208,51 @@ static void serialConsole() {
 
 void setup() {
     Serial.begin(115200);
-    Wire.begin(21,22); Wire.setTimeOut(50); Wire.beginTransmission(0x3C);
-    Wire.write(uint8_t(0)); Wire.write(uint8_t(0xAE)); Wire.endTransmission(); Wire.end();
+    Wire.begin(21,22); Wire.setTimeOut(50);
+    Wire.beginTransmission(0x3C);
+    oledReady = Wire.endTransmission() == 0
+        && display.begin(SSD1306_SWITCHCAPVCC, 0x3C, true, false);
+    if (!oledReady) Serial.println(F("[OLED] Unavailable; continuing with Serial and Wi-Fi setup."));
+    showGatewayMessage("Starting hardware...");
     uint8_t mac[6];
-    if (esp_read_mac(mac, ESP_MAC_WIFI_STA) != ESP_OK) { Serial.println(F("MAC unavailable")); while (true) delay(1000); }
+    if (esp_read_mac(mac, ESP_MAC_WIFI_STA) != ESP_OK) {
+        Serial.println(F("MAC unavailable")); showGatewayMessage("MAC unavailable"); while (true) delay(1000);
+    }
     uint8_t derived[] = {mac[5],mac[4],mac[3],0xFE,0xFF,mac[2],mac[1],mac[0]};
     for (size_t i=0;i<8;++i) devEui[i] = derived[i] ^ euiMask[i];
-    Preferences prefs;
-    if (prefs.begin("sbms",true)) {
-        OtaaCredentials stored;
-        if (prefs.getBytesLength("otaa_creds")==sizeof(stored)
-            && prefs.getBytes("otaa_creds",&stored,sizeof(stored))==sizeof(stored)) credentials=stored;
-        prefs.getString("nick", "").toCharArray(nickname,sizeof(nickname));
-        uint32_t saved = prefs.getUInt("bridge_interval",60);
-        if (SendRateConfig::valid(saved)) intervalSeconds = saved;
-        prefs.end();
-    }
+    setupPortal.credentials = credentials;
+    setupPortal.load();
+    credentials = setupPortal.credentials;
+    setupPortal.name.toCharArray(nickname, sizeof(nickname));
+    intervalSeconds = setupPortal.interval;
+    for (int i = 0; i < 8; ++i) snprintf(devEuiText + i * 2, 3, "%02X", devEui[7 - i]);
     Serial.print(F("[EUI] ")); for (int i=7;i>=0;--i) Serial.printf("%02X",devEui[i]); Serial.println();
     if (!nickname[0]) snprintf(nickname,sizeof(nickname),"BLE Bridge %02X%02X",devEui[1],devEui[0]);
+    setupPortal.name = nickname;
+    setupPortal.identity = devEuiText;
     Serial.printf("[NAME] %s\n",nickname);
+    showGatewayMessage("Double RST for setup");
+    if (setupPortal.requested(false)) {
+        if (!setupPortal.run(showGatewaySetup)) {
+            showGatewayMessage("Wi-Fi setup failed"); while (true) delay(1000);
+        }
+        ESP.restart();
+        return;
+    }
+    WiFi.mode(WIFI_OFF);
     NimBLEDevice::init("");
     scanner = NimBLEDevice::getScan();
     scanner->setScanCallbacks(&scanCallbacks,true);
     scanner->setActiveScan(false);
     scanner->setInterval(100); scanner->setWindow(80); scanner->setMaxResults(0);
     SPI.begin(5,19,27,18);
-    if (!os_init_ex(&lmic_pins)) { Serial.println(F("SX1276 initialization failed")); while (true) delay(1000); }
+    if (!os_init_ex(&lmic_pins)) {
+        Serial.println(F("SX1276 initialization failed")); showGatewayMessage("LoRa radio failed"); while (true) delay(1000);
+    }
     LMIC_reset();
     LMIC_setClockError(MAX_CLOCK_ERROR * 10 / 100);
+    radioState = "JOINING";
+    refreshGatewayScreen(true);
     sendPacket(&sendJob);
 }
 
@@ -206,4 +276,5 @@ void loop() {
         scheduled = false;
         sendPacket(&sendJob);
     }
+    refreshGatewayScreen();
 }

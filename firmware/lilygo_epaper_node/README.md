@@ -1,8 +1,9 @@
-# LilyGO 4.2-inch black/white/red e-paper node
+# LilyGO 4.2-inch e-paper node
 
 Standalone Arduino firmware for the existing **TTGO LoRa32-OLED V2.1 / T3
-V1.6.1 (ESP32 + SX1276)** and a **Waveshare 4.2-inch (B), 400 x 300,
-black/white/red** SPI module. No sensor is needed. Other LilyGO boards need
+V1.6.1 (ESP32 + SX1276)** and a **Waveshare 4.2-inch, 400 x 300,
+black/white or black/white/red (B)** SPI module, including Rev 2.2 adapters.
+No sensor is needed. Other LilyGO boards need
 their own verified pin mapping and potentially another radio driver.
 
 The node sends an unconfirmed LoRaWAN uplink about every **60 seconds**.
@@ -41,17 +42,46 @@ the display's CS input must not be externally forced low during reset.
 
 ## Select the panel
 
-**Rev 2.1 on the adapter PCB does not identify the panel/controller.**
-Check the panel model on the ribbon/back label and set `SBMS_EPAPER_PANEL`
-in `EpaperConfig.h` before uploading:
+**Rev 2.1 or Rev 2.2 on the adapter PCB does not identify the panel/controller
+or whether the screen supports red.** The same wiring and short 2 ms reset
+pulse are used for both adapter revisions.
+Check the panel model on the ribbon/back label and choose it in the
+**E-paper panel** selector on the device's Wi-Fi setup page at **192.168.4.1**:
 
 | Setting | Panel | GxEPD2 driver |
 | --- | --- | --- |
 | `1` (default) | GDEW042Z15 / IL0398, older 4.2-inch (B) | `GxEPD2_420c` |
 | `2` | GDEQ042Z21 / UC8276 | `GxEPD2_420c_Z21` |
 | `3` | GDEY042Z98 / SSD1683 | `GxEPD2_420c_GDEY042Z98` |
+| `4` | GDEY042T81 / SSD1683, black/white | `GxEPD2_420_GDEY042T81` |
+| `5` | GYE042A87 / SSD1683, black/white (HINK-E042-A07-FPC-A1) | `GxEPD2_420_GYE042A87` |
 
-These are distinct drivers, not automatic panel detection. A blank display or
+Settings 1-3 use the three-color wrapper; settings 4-5 use the monochrome
+wrapper. On a Rev 2.2 black/white module, select 4 for GDEY042T81 or 5 for
+GYE042A87, according to its panel/ribbon label. For a black/white/red module,
+select 1-3 by its panel model. One firmware includes all five drivers and
+allocates a framebuffer only for the selected panel. Confirming setup saves
+the choice in `sbms/epaper_panel` NVS, so it survives resets and power loss.
+The saved option is preselected whenever setup is reopened. A changed panel
+restarts the device after the confirmation page is sent; the new driver is
+loaded on the next boot. Changing panels does not require reflashing.
+
+The factory default remains 1 for existing installations. `SBMS_EPAPER_PANEL`
+in `EpaperConfig.h` changes the default only when no valid saved option exists.
+For example, to ship devices with a GDEY042T81 default:
+
+```cpp
+#define SBMS_EPAPER_PANEL 4
+```
+
+Startup Serial output reports the selected setting and color capability.
+On a black/white panel, FPort 21 text and the red logo layer are rendered in
+black; FPort 20/21 payloads and poll status bytes keep their existing meaning.
+Full refresh, hibernation, and sleep/wake scheduling apply to both panel types.
+
+There is no reliable automatic panel detection over this module's SPI
+interface. BUSY does not identify the controller, so a successful BUSY wait
+is insufficient to select a driver automatically. A blank display or
 BUSY timeout can mean the selected controller is wrong. If the model is
 unreadable, identify it from the module's exact product/version or run the
 matching Waveshare example before assuming the default is compatible.
@@ -74,7 +104,7 @@ plan already configured for your gateway and hardware.
    `esp32:esp32:ttgo-lora32:Revision=TTGO_LoRa32_v21new`.
 3. Upload and open Serial Monitor at **115200**. An unnamed board starts the
    existing setup AP, with its SSID/password on the e-paper and Serial. Open
-   **192.168.4.1**, set a nickname, and optionally enter OTAA credentials.
+   **192.168.4.1**, select the panel model, set a nickname, and optionally enter OTAA credentials.
    Blank credential fields retain their current values. Naming and credentials
    use the existing `sbms` NVS keys. Reusing a board retains its identity/name;
    it does not create a second device automatically.
@@ -93,8 +123,11 @@ SKETCH=lilygo_epaper_node ./tools/node_firmware.sh flash COM14
 ```
 
 On a named board, reset once, then press RST again within the three-second
-startup window to clear its nickname and reopen setup. A power interruption
-in that window has the same effect. Saved OTAA credentials remain. The Serial
+startup window to reopen setup and change the panel, nickname, or credentials.
+The existing nickname and panel selection are prefilled. A power interruption
+in that window has the same effect. Saved OTAA credentials remain. If the
+wrong panel driver leaves the display blank, read the setup AP credentials
+from Serial at 115200 and select the correct panel on the setup page. The Serial
 command `nick <name>` also changes the nickname while the board is awake.
 Normal timer wakes skip the reset/rename window, avoiding repeated startup
 delays and flash writes. An unnamed board stays awake in the setup portal.
@@ -104,7 +137,7 @@ delays and flash writes. An unnamed board stays awake in the setup portal.
 Use **Device Management → Send downlink** for the joined device:
 
 - **FPort 20**: replace the whole message body with **black text**.
-- **FPort 21**: replace the whole message body with **red text**.
+- **FPort 21**: replace the whole message body with **red text** (black on monochrome panels).
 - Format: **UTF-8 text**, using **ASCII characters** only; at most **51 bytes**.
 - Example: `Room 308` followed by a newline and `Meeting at 14:00`.
 - Leave **confirmed** off, then queue the message and wait for an uplink.
@@ -221,23 +254,26 @@ enforcement is disabled by this sketch.
 ## Validation status
 
 Host tests exercise the actual payload parser, message/font selection,
-refresh timing (including footer-only changes and timer rollover), poll
-bytes, and rejected/busy transmit retries. Six host tests pass, including
-sleep/wake, RTC integrity/identity checks, no sleep during radio activity,
-pending display wakeups, session counters/channels/MAC state, and duty-cycle
-rebasing. Three additional send-rate/downlink regression tests also pass.
-The session header also passes a host syntax check against installed
-LMIC 6.0.1 headers. A separate host check ran the actual installed LMIC 6.0.1
-JoinAccept decoder and AES/key derivation with independent reference vectors
-for 17/33-byte frames and invalid MICs; the ESP32 mbedTLS call was represented
-by reference AES outputs in that check. Rendered previews
-using the supplied logo and the installed GFX font bitmaps were inspected
-for the normal and eight-line layouts. A full ESP32 build was attempted but
-blocked by sandbox toolchain access, and elevated access was declined. The
-sketch has not been compiled for the board or tested on the physical display.
-Run the build above after selecting the matching panel.
+refresh timing, poll bytes, transmit retries, sleep/wake scheduling, RTC
+integrity, and retained LoRaWAN session state. Rendering checks cover both
+text ports and both logo layers on monochrome and three-color panels. The
+actual setup page/save handlers run with simulated NVS to check all five
+selections, reboot persistence, preselection, invalid input, duplicate saves,
+and storage failures. Run them with:
 
-On hardware, verify that the OLED stays dark, a cold boot joins once, repeated
+```bash
+python -m pytest tests/test_epaper_firmware.py tests/test_epaper_sleep.py tests/test_epaper_setup.py -q
+```
+
+The runtime driver factory passes a host syntax check against the installed
+GxEPD2 1.6.9 and Adafruit GFX headers, with hardware primitives stubbed. A full
+ESP32 build is blocked by sandbox access to the installed Arduino packages;
+the elevated access request was declined. The sketch still needs a board
+build and physical display testing. Run the build above before flashing.
+
+On hardware, verify the selected panel survives power cycling, double-reset
+reopens setup with the existing nickname/selection, and a panel change restarts
+with the correct driver. Also verify that the OLED stays dark, a cold boot joins once, repeated
 `[SLEEP] Session restored` cycles increase FCntUp, a queued FPort 20/21 update
 appears after an uplink, and FPort 42 changes the subsequent wake interval.
 

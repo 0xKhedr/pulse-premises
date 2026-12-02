@@ -10,6 +10,88 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 
 
+@pytest.mark.parametrize("has_color", [False, True], ids=["monochrome", "three_color"])
+def test_epaper_renders_both_text_ports_and_logo_layers(tmp_path, has_color):
+    compiler = shutil.which("g++")
+    if not compiler:
+        pytest.skip("g++ is required for the firmware simulation")
+    folder = ROOT / "firmware/lilygo_epaper_node"
+    sketch = (folder / "lilygo_epaper_node.ino").read_text(encoding="utf-8")
+    start = sketch.index("static void drawEpaperBody(")
+    draw = sketch[start:sketch.index("static void refreshEpaperIfDue()", start)]
+    source = tmp_path / "epaper_render.cpp"
+    source.write_text(r'''
+#include <cassert>
+#include <cstdint>
+#include <string>
+#include <vector>
+#include "DisplayMessage.h"
+#include "EpaperLayout.h"
+#include "EpaperConfig.h"
+constexpr uint16_t GxEPD_BLACK = 0, GxEPD_WHITE = 0xffff, GxEPD_RED = 0xf800;
+const int FreeMonoBold12pt7b = 12, FreeMonoBold9pt7b = 9;
+constexpr int GUC_LOGO_W = 80, GUC_LOGO_H = 80;
+const uint8_t guc_logo_black[] = {1}, guc_logo_red[] = {2};
+struct Bitmap { const uint8_t* data; uint16_t color; };
+struct Display {
+    struct { bool hasColor = TEST_HAS_COLOR; } epd2;
+    uint16_t ink = GxEPD_BLACK;
+    const int* font = nullptr;
+    std::vector<Bitmap> bitmaps;
+    std::vector<uint16_t> bodyColors;
+    std::vector<std::string> labels;
+    std::string body;
+    int width() { return 400; }
+    void fillScreen(uint16_t color) { assert(color == GxEPD_WHITE); }
+    void setTextColor(uint16_t color) { ink = color; }
+    void setFont(const int* value) { font = value; }
+    void setTextSize(int) {}
+    void setCursor(int, int) {}
+    void print(const char* value) { assert(ink == GxEPD_BLACK); labels.emplace_back(value); }
+    void drawBitmap(int x, int y, const uint8_t* data, int w, int h, uint16_t color) {
+        assert(x == 320 && y == 10 && w == 80 && h == 80);
+        bitmaps.push_back({data, color});
+    }
+    void write(char value) {
+        assert(font == &FreeMonoBold12pt7b || font == &FreeMonoBold9pt7b);
+        body += value; bodyColors.push_back(ink);
+    }
+    void drawFastHLine(int, int y, int w, uint16_t color) {
+        assert(y == 278 && w == 400 && color == GxEPD_BLACK);
+    }
+} screen;
+Display* epaper = &screen;
+''' + draw + r'''
+int main() {
+    for (uint8_t port : {EpaperMessage::BlackPort, EpaperMessage::RedPort}) {
+        for (const char* text : {"Office closed", "1\n2\n3\n4\n5\n6\n7\n8"}) {
+            screen = {};
+            EpaperMessage::Message message;
+            assert(EpaperMessage::decode(port, reinterpret_cast<const uint8_t*>(text),
+                                         std::string(text).size(), message));
+            drawEpaperBody(message, "Status");
+            const uint16_t accent = TEST_HAS_COLOR ? GxEPD_RED : GxEPD_BLACK;
+            assert(screen.bitmaps.size() == 2);
+            assert(screen.bitmaps[0].data == guc_logo_black && screen.bitmaps[0].color == GxEPD_BLACK);
+            assert(screen.bitmaps[1].data == guc_logo_red && screen.bitmaps[1].color == accent);
+            assert(screen.body == (std::string(text) == "Office closed" ? "Office closed" : "12345678"));
+            for (uint16_t color : screen.bodyColors) {
+                assert(color == (port == EpaperMessage::RedPort ? accent : GxEPD_BLACK));
+            }
+            assert(screen.labels == std::vector<std::string>({EPAPER_ROOM, EPAPER_NAME, EPAPER_ROLE, "Status"}));
+        }
+    }
+}
+''', encoding="utf-8")
+    executable = tmp_path / "epaper_render.exe"
+    subprocess.run([
+        compiler, "-std=c++11", "-Wall", "-Wextra", "-Werror",
+        f"-DTEST_HAS_COLOR={int(has_color)}", "-I", str(folder),
+        str(source), "-o", str(executable),
+    ], check=True, capture_output=True, text=True)
+    subprocess.run([str(executable)], check=True, capture_output=True, text=True)
+
+
 def test_epaper_message_and_refresh_state(tmp_path):
     compiler = shutil.which("g++")
     if not compiler:

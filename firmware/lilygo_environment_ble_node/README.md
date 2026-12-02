@@ -8,21 +8,40 @@ accepted as BME280. Missing/failing sensors send no fabricated readings.
 
 It advertises to the [LilyGO BLE bridge](../lilygo_ble_gateway/README.md), which
 forwards to the existing LoRaWAN gateway. This sensor has no LoRaWAN credentials,
-TTN registration, Wi-Fi setup AP, GATT connection or OLED rendering. The stable
+TTN registration or GATT connection. It has an OLED status screen and a Wi-Fi
+setup page. The stable
 sensor ID is its factory ESP32 MAC, printed in USB Serial at **115200**.
 
 Install **NimBLE-Arduino 2.5.1 by h2zero**, **arduino-sht by Sensirion**,
 **Adafruit AHTX0**, **Adafruit BME280 Library**, **Adafruit Unified Sensor** and
-**Adafruit BusIO**. The ESP32 core supplies Preferences, deep sleep and mbedTLS.
+**Adafruit BusIO**, **Adafruit SSD1306** and **Adafruit GFX Library**. The
+onboard SSD1306 OLED is 128 x 64 at I2C 0x3C on the same SDA21/SCL22 bus as
+the sensor. The ESP32 core supplies Preferences, deep sleep and mbedTLS.
 
 Run `python tools/generate_ble_credentials.py` from the repository root. Use the
 matching generated key on sensor/bridge and the same `BLE_RELAY_KEY` on the actual
 platform server. Open `lilygo_environment_ble_node.ino`, select your ESP32 board
 (the existing LilyGO revision also works), and upload. SX1276 is not used.
 
+## Wi-Fi setup
+
+On first boot, connect to the password-protected **SBMS-BLE-xxxxxx** Wi-Fi
+network shown on the OLED or USB Serial. Open **192.168.4.1** to view the stable
+sensor ID and save the sampling interval (30..86400 seconds). Saving restarts
+the sensor and switches Wi-Fi off before BLE advertising starts. Settings
+survive power loss and ordinary reflashing. The device waits in setup until
+the form is saved.
+
+Reset twice within the three-second startup window to reopen setup and change
+the interval. Its current value is prefilled. The BLE ID and counter reservation
+are preserved; these settings do not require TTN credentials. A board without
+an OLED can still be configured using the AP credentials printed in Serial.
+
+## OLED and sampling
+
 Default behavior: measure, advertise repeatedly for **3 seconds**, then
 deep-sleep until approximately **30 seconds** from startup. On a cold boot/reset
-a three-second USB window accepts `interval 300` to set the sample interval
+a three-second startup/USB window accepts `interval 300` to set the sample interval
 (30..86400 seconds), stored in `sbms_ble/interval`. Timer wakes skip this window.
 Website send-rate changes for the bridge do not change this sensor's interval.
 
@@ -38,6 +57,16 @@ skips unused values. Reservation failure prevents advertising. Erasing/restoring
 NVS resets that protection: explicitly delete/re-register the sensor in SBMS
 when deliberately resetting it. BLE advertisements have no delivery acknowledgment.
 
-USB Serial reports sensor detection, measured values, advertising and sleep.
-The OLED stays off. Verify physical reception, bridge TX/RX scanning gaps, sensor
-accuracy, wiring and current draw on the assembled hardware.
+The OLED shows the sensor ID, detected sensor family, measured temperature and
+humidity, advertising status and sample interval during each wake period.
+Measurement, counter storage, signing, advertising and wake-timer failures have
+explicit status messages. Invalid measurements are shown as unavailable.
+An error stays visible for three seconds; a successful sample is shown during
+the existing three-second advertising window. The OLED switches off before
+deep sleep. Normal timer wakes skip Wi-Fi setup and its reset window.
+
+USB Serial also reports sensor detection, measured values, advertising and sleep.
+Verify physical reception, bridge TX/RX scanning gaps, sensor accuracy, wiring,
+OLED operation and current draw on the assembled hardware. ESP32 board compilation
+and physical validation are still required; host checks are described in the
+bridge README.

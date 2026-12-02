@@ -1,6 +1,6 @@
 /*
  * SBMS e-paper text node: TTGO LoRa32 V2.1 / T3 V1.6.1 (ESP32 + SX1276).
- * Waveshare 4.2-inch (B), 400x300 black/white/red. See README.md for wiring,
+ * Waveshare 4.2-inch, 400x300 black/white or black/white/red. See README.md for wiring,
  * panel selection, libraries, commissioning, and the downlink protocol.
  * Class A: an unconfirmed poll opens RX1/RX2 about every 60 seconds.
  * ESP32 deep-sleeps between polls; the onboard OLED is always off.
@@ -20,7 +20,7 @@
 #include <Preferences.h>
 #include <WebServer.h>
 
-#include <GxEPD2_3C.h>
+#include "EpaperDriver.h"
 #include <Fonts/FreeMonoBold12pt7b.h>
 #include <Fonts/FreeMonoBold9pt7b.h>
 #include "EpaperConfig.h"
@@ -407,6 +407,31 @@ static bool nicknameIsAcceptable(const String& value) {
     return true;
 }
 
+static uint8_t epaperPanelSetting = SBMS_EPAPER_PANEL;
+
+static void loadEpaperPanel() {
+    epaperPanelSetting = SBMS_EPAPER_PANEL;
+    Preferences config;
+    if (!config.begin("sbms", /*readOnly=*/true)) return;
+    const uint32_t stored = config.getUInt("epaper_panel", SBMS_EPAPER_PANEL);
+    config.end();
+    if (EpaperPanelConfig::valid(stored)) epaperPanelSetting = uint8_t(stored);
+}
+
+static bool saveEpaperPanel(uint8_t setting) {
+    if (!EpaperPanelConfig::valid(setting)) return false;
+    Preferences config;
+    if (!config.begin("sbms", /*readOnly=*/false)) return false;
+    // Persist an explicit choice even when it matches the factory default.
+    if (config.getUInt("epaper_panel", 0) == setting) {
+        config.end();
+        return true;
+    }
+    const bool saved = config.putUInt("epaper_panel", setting) == sizeof(uint32_t);
+    config.end();
+    return saved;
+}
+
 static const char PROVISION_PAGE[] PROGMEM = R"rawliteral(
 <!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -415,7 +440,7 @@ body{font-family:system-ui,sans-serif;margin:0;padding:24px;background:#0f172a;c
 h1{font-size:20px;margin:0 0 4px}p{color:#94a3b8;font-size:14px;margin:0 0 20px}
 label{display:block;font-size:13px;margin-bottom:6px;color:#cbd5e1}
 label:not(:first-child){margin-top:16px}
-input{width:100%;box-sizing:border-box;padding:14px;font-size:17px;border-radius:8px;
+input,select{width:100%;box-sizing:border-box;padding:14px;font-size:17px;border-radius:8px;
 border:1px solid #334155;background:#1e293b;color:#f1f5f9}
 button{width:100%;margin-top:16px;padding:16px;font-size:17px;font-weight:600;
 border:0;border-radius:8px;background:#2563eb;color:#fff}
@@ -428,7 +453,17 @@ button:disabled{background:#475569}
 <form method="POST" action="/save" onsubmit="return check()">
 <label for="n">Nickname</label>
 <input id="n" name="nickname" autocomplete="off" autocapitalize="none"
-       maxlength="48" placeholder="display_floor3_308" required>
+       maxlength="48" placeholder="display_floor3_308" value="__NICK__" required>
+<label for="p">E-paper panel</label>
+<select id="p" name="epaper_panel" required>
+<option value="1">Black/white/red - GDEW042Z15</option>
+<option value="2">Black/white/red - GDEQ042Z21</option>
+<option value="3">Black/white/red - GDEY042Z98</option>
+<option value="4">Black/white - GDEY042T81</option>
+<option value="5">Black/white - GYE042A87</option>
+</select>
+<p style="margin:8px 0 0">Match the model on the panel or ribbon label.
+Rev 2.2 alone does not identify it. A panel change restarts the device.</p>
 <p style="margin:20px 0 12px">Optional LoRaWAN credentials. Leave any field blank
 to keep its current value. Enter hexadecimal values in the order shown by your network server.</p>
 <label for="d">DevEUI (optional, 16 hex characters)</label>
@@ -446,6 +481,7 @@ to keep its current value. Enter hexadecimal values in the order shown by your n
 </form>
 <div class="eui">Device __EUI__</div>
 <script>
+document.getElementById('p').value='__PANEL__';
 function check(){
   var v=document.getElementById('n').value.trim();
   if(!/^[A-Za-z0-9 _.\-\/#]+$/.test(v)){
@@ -515,6 +551,13 @@ static void handleProvisionRoot() {
     char eui[17];
     for (int i = 0; i < 8; i++) snprintf(&eui[i * 2], 3, "%02X", DEVEUI[7 - i]);
     page.replace("__EUI__", eui);
+    page.replace("__PANEL__", String(epaperPanelSetting));
+    String escapedNickname = nickname;
+    escapedNickname.replace("&", "&amp;");
+    escapedNickname.replace("\"", "&quot;");
+    escapedNickname.replace("<", "&lt;");
+    escapedNickname.replace(">", "&gt;");
+    page.replace("__NICK__", escapedNickname);
     provisioningServer.send(200, "text/html", page);
 }
 
@@ -531,7 +574,20 @@ static void handleProvisionSave() {
         return;
     }
 
+    uint8_t panel = epaperPanelSetting;
+    String panelValue = provisioningServer.arg("epaper_panel");
+    panelValue.trim();
+    // Older setup clients may omit the selector; keep the current panel.
+    if (panelValue.length() && !EpaperPanelConfig::parse(panelValue.c_str(), panel)) {
+        provisioningServer.send(400, "text/plain", "Invalid e-paper panel. Select a listed model and try again.");
+        return;
+    }
     if (!saveProvisionCredentials()) return;
+    if (!saveEpaperPanel(panel)) {
+        provisioningServer.send(500, "text/plain", "Cannot save e-paper panel. Go back and try again.");
+        return;
+    }
+    const bool panelChanged = panel != epaperPanelSetting;
     saveNickname(value);
 
     String done = String(
@@ -539,8 +595,9 @@ static void handleProvisionSave() {
         "<body style='font-family:system-ui;padding:24px;background:#0f172a;color:#e2e8f0'>"
         "<h2 style='color:#4ade80'>Saved</h2><p>This device is now named<br><b>");
     done += value;
-    done += "</b></p><p style='color:#94a3b8'>Wi-Fi is shutting down and the "
-            "device is joining the network. You can disconnect.</p></body>";
+    done += panelChanged
+        ? "</b></p><p>Panel saved. Restarting with the selected display driver. You can disconnect.</p></body>"
+        : "</b></p><p>Wi-Fi is shutting down and the device is joining the network. You can disconnect.</p></body>";
     provisioningServer.send(200, "text/html", done);
 
     // Give the phone time to actually receive the page before the radio goes
@@ -548,18 +605,22 @@ static void handleProvisionSave() {
     // receive buffer rather than waiting for the response to be sent, which is
     // the opposite of what is needed here.
     delay(1200);
+    if (panelChanged) {
+        ESP.restart();
+        return;
+    }
     provisioningComplete = true;
 }
 
-// Blocks until the board has been named. That is the point: an unnamed board
-// must not reach the network.
+// Blocks until setup is confirmed. An unnamed board must not reach the network.
 static void renderEpaperSetup();
 
 void runProvisioningPortal() {
+    const bool hadNickname = strlen(nickname) != 0;
     buildAccessPointCredentials();
     renderEpaperSetup();
 
-    Serial.println(F("[SETUP] No nickname stored. Starting provisioning portal."));
+    Serial.println(F("[SETUP] Starting provisioning portal."));
     Serial.print(F("[SETUP] SSID: "));
     Serial.print(apSsid);
     Serial.print(F("  Password: "));
@@ -581,7 +642,7 @@ void runProvisioningPortal() {
     while (!provisioningComplete) {
         provisioningServer.handleClient();
         pollSerialConsole();
-        if (strlen(nickname)) break;
+        if (!hadNickname && strlen(nickname)) break;
         delay(10);
     }
 
@@ -617,7 +678,7 @@ static bool renameRequested() {
         return true;
     }
 
-    Serial.printf("[BOOT] Press RST within %lu seconds to rename.\n",
+    Serial.printf("[BOOT] Press RST within %lu seconds to open setup.\n",
                   static_cast<unsigned long>(RESET_WINDOW_MS / 1000));
 
 
@@ -636,18 +697,8 @@ static uint8_t currentSpreadingFactor() {
 }
 // The e-paper uses HSPI; LMIC retains the global SPI object on VSPI.
 // Long red-panel refreshes must never monopolize LMIC's receive timing.
-#if SBMS_EPAPER_PANEL == 1
-using EpaperPanel = GxEPD2_420c;
-#elif SBMS_EPAPER_PANEL == 2
-using EpaperPanel = GxEPD2_420c_Z21;
-#elif SBMS_EPAPER_PANEL == 3
-using EpaperPanel = GxEPD2_420c_GDEY042Z98;
-#else
-#error "Select SBMS_EPAPER_PANEL 1, 2, or 3 in EpaperConfig.h"
-#endif
 SPIClass epaperSpi(HSPI);
-GxEPD2_3C<EpaperPanel, EpaperPanel::HEIGHT> epaper(
-    EpaperPanel(EPAPER_CS, EPAPER_DC, EPAPER_RST, EPAPER_BUSY));
+static GxEPD2_GFX* epaper = nullptr;
 static EpaperMessage::State epaperState;
 static char shownEpaperStatus[67] = "";
 
@@ -761,7 +812,7 @@ static void sleepIfIdle() {
         Serial.println(F("[SLEEP] Cannot arm wake timer; staying awake."));
         return;
     }
-    epaper.hibernate();
+    epaper->hibernate();
     sleepState.magic = 0x45505331UL;
     memcpy(sleepState.firmware, __DATE__ " " __TIME__, sizeof(sleepState.firmware));
     LmicSleepSession::capture(sleepState.session);
@@ -796,6 +847,11 @@ static void serviceRadioWhileDisplayBusy(const void*) {
 }
 
 static void initializeEpaper() {
+    epaper = createEpaperDisplay(epaperPanelSetting);
+    if (!epaper) {
+        Serial.println(F("[FATAL] Cannot allocate the e-paper driver."));
+        while (true) delay(1000);
+    }
     if (!resumedFromSleep) strcpy(epaperState.desired.text, "Waiting for display update");
     Preferences storage;
     if (!resumedFromSleep && storage.begin("sbms_epaper", true)) {
@@ -810,39 +866,41 @@ static void initializeEpaper() {
         }
         storage.end();
     }
+    Serial.printf("[EPAPER] Panel setting %u: %s, 400x300.\n", unsigned(epaperPanelSetting),
+                  epaper->epd2.hasColor ? "black/white/red" : "black/white");
     epaperSpi.begin(EPAPER_CLK, -1, EPAPER_DIN, EPAPER_CS);
-    epaper.epd2.selectSPI(epaperSpi, SPISettings(4000000, MSBFIRST, SPI_MODE0));
+    epaper->epd2.selectSPI(epaperSpi, SPISettings(4000000, MSBFIRST, SPI_MODE0));
     // A short reset pulse supports Waveshare's power/reset adapter circuit.
-    epaper.init(115200, true, 2, false);
-    epaper.setRotation(0);
-    epaper.setTextWrap(false);
+    epaper->init(115200, true, 2, false);
+    epaper->setRotation(0);
+    epaper->setTextWrap(false);
     // Install the callback only after LMIC has been initialized in setup().
 }
 
 static void renderEpaperSetup() {
-    epaper.setFont(nullptr);
-    epaper.setTextColor(GxEPD_BLACK);
-    epaper.setTextSize(2);
-    epaper.setFullWindow();
-    epaper.firstPage();
+    epaper->setFont(nullptr);
+    epaper->setTextColor(GxEPD_BLACK);
+    epaper->setTextSize(2);
+    epaper->setFullWindow();
+    epaper->firstPage();
     do {
-        epaper.fillScreen(GxEPD_WHITE);
-        epaper.setCursor(14, 20);
-        epaper.print(F("DEVICE SETUP"));
-        epaper.setCursor(14, 70);
-        epaper.print(F("WiFi: "));
-        epaper.print(apSsid);
-        epaper.setCursor(14, 100);
-        epaper.print(F("Pass: "));
-        epaper.print(apPassword);
-        epaper.setCursor(14, 145);
-        epaper.print(F("Open 192.168.4.1"));
-        epaper.setCursor(14, 200);
-        epaper.print(F("Set a device nickname"));
-        epaper.setCursor(14, 225);
-        epaper.print(F("to join LoRaWAN."));
-    } while (epaper.nextPage());
-    epaper.hibernate();
+        epaper->fillScreen(GxEPD_WHITE);
+        epaper->setCursor(14, 20);
+        epaper->print(F("DEVICE SETUP"));
+        epaper->setCursor(14, 70);
+        epaper->print(F("WiFi: "));
+        epaper->print(apSsid);
+        epaper->setCursor(14, 100);
+        epaper->print(F("Pass: "));
+        epaper->print(apPassword);
+        epaper->setCursor(14, 145);
+        epaper->print(F("Open 192.168.4.1"));
+        epaper->setCursor(14, 200);
+        epaper->print(F("Choose panel / nickname"));
+        epaper->setCursor(14, 225);
+        epaper->print(F("to join LoRaWAN."));
+    } while (epaper->nextPage());
+    epaper->hibernate();
     epaperNotBefore = uptimeMs() + EpaperMessage::MinimumRefreshMs;
     setupRefreshWaiting = true;
 }
@@ -872,20 +930,21 @@ static void applyDisplayDownlink() {
 }
 
 static void drawEpaperBody(const EpaperMessage::Message& message, const char* status) {
-    epaper.fillScreen(GxEPD_WHITE);
-    epaper.setTextColor(GxEPD_BLACK);
-    epaper.setFont(&FreeMonoBold12pt7b);
-    epaper.setTextSize(2);
-    epaper.setCursor(0, 40);
-    epaper.print(EPAPER_ROOM);
-    epaper.setTextSize(1);
-    epaper.setCursor(0, 88);
-    epaper.print(EPAPER_NAME);
-    epaper.setCursor(0, 112);
-    epaper.print(EPAPER_ROLE);
-    const int16_t logoX = epaper.width() - GUC_LOGO_W;
-    epaper.drawBitmap(logoX, 10, guc_logo_black, GUC_LOGO_W, GUC_LOGO_H, GxEPD_BLACK);
-    epaper.drawBitmap(logoX, 10, guc_logo_red, GUC_LOGO_W, GUC_LOGO_H, GxEPD_RED);
+    const uint16_t accentColor = epaper->epd2.hasColor ? GxEPD_RED : GxEPD_BLACK;
+    epaper->fillScreen(GxEPD_WHITE);
+    epaper->setTextColor(GxEPD_BLACK);
+    epaper->setFont(&FreeMonoBold12pt7b);
+    epaper->setTextSize(2);
+    epaper->setCursor(0, 40);
+    epaper->print(EPAPER_ROOM);
+    epaper->setTextSize(1);
+    epaper->setCursor(0, 88);
+    epaper->print(EPAPER_NAME);
+    epaper->setCursor(0, 112);
+    epaper->print(EPAPER_ROLE);
+    const int16_t logoX = epaper->width() - GUC_LOGO_W;
+    epaper->drawBitmap(logoX, 10, guc_logo_black, GUC_LOGO_W, GUC_LOGO_H, GxEPD_BLACK);
+    epaper->drawBitmap(logoX, 10, guc_logo_red, GUC_LOGO_W, GUC_LOGO_H, accentColor);
 
     // Keep the reference's large message font for ordinary messages. Compact
     // eight-line messages retain the existing protocol using the smaller font.
@@ -893,26 +952,26 @@ static void drawEpaperBody(const EpaperMessage::Message& message, const char* st
     const size_t columns = large ? EpaperLayout::LargeColumns : EpaperMessage::Columns;
     const int16_t firstBaseline = large ? 160 : 136;
     const int16_t lineHeight = large ? 24 : 18;
-    epaper.setFont(large ? &FreeMonoBold12pt7b : &FreeMonoBold9pt7b);
-    epaper.setTextColor(message.port == EpaperMessage::RedPort ? GxEPD_RED : GxEPD_BLACK);
+    epaper->setFont(large ? &FreeMonoBold12pt7b : &FreeMonoBold9pt7b);
+    epaper->setTextColor(message.port == EpaperMessage::RedPort ? accentColor : GxEPD_BLACK);
     size_t row = 0, column = 0;
-    epaper.setCursor(0, firstBaseline);
+    epaper->setCursor(0, firstBaseline);
     for (const char* c = message.text; *c; ++c) {
         if (*c == '\n' || column == columns) {
             ++row;
             column = 0;
-            epaper.setCursor(0, firstBaseline + row * lineHeight);
+            epaper->setCursor(0, firstBaseline + row * lineHeight);
             if (*c == '\n') continue;
         }
-        epaper.write(*c);
+        epaper->write(*c);
         ++column;
     }
-    epaper.setTextColor(GxEPD_BLACK);
-    epaper.setFont(nullptr);
-    epaper.setTextSize(1);
-    epaper.drawFastHLine(0, 278, epaper.width(), GxEPD_BLACK);
-    epaper.setCursor(4, 285);
-    epaper.print(status);
+    epaper->setTextColor(GxEPD_BLACK);
+    epaper->setFont(nullptr);
+    epaper->setTextSize(1);
+    epaper->drawFastHLine(0, 278, epaper->width(), GxEPD_BLACK);
+    epaper->setCursor(4, 285);
+    epaper->print(status);
 }
 
 static void refreshEpaperIfDue() {
@@ -925,11 +984,11 @@ static void refreshEpaperIfDue() {
     char status[sizeof(shownEpaperStatus)];
     buildEpaperStatus(status, sizeof(status), snapshot.port);
     if (!epaperState.due(uptimeMs(), strcmp(status, shownEpaperStatus) != 0)) return;
-    Serial.println(F("[EPAPER] Full black/white/red refresh starting."));
-    epaper.setFullWindow();
-    epaper.firstPage();
-    do { drawEpaperBody(snapshot, status); } while (epaper.nextPage());
-    epaper.hibernate();
+    Serial.println(F("[EPAPER] Full refresh starting."));
+    epaper->setFullWindow();
+    epaper->firstPage();
+    do { drawEpaperBody(snapshot, status); } while (epaper->nextPage());
+    epaper->hibernate();
     epaperState.rendered(snapshot, uptimeMs());
     strcpy(shownEpaperStatus, status);
     Serial.println(F("[EPAPER] Refresh complete; panel sleeping."));
@@ -1065,19 +1124,17 @@ void setup() {
     }
 
     loadSendRate();
+    loadEpaperPanel();
     loadNickname();
     validateRestoredIdentity();
-    if (!resumedFromSleep && strlen(nickname) && renameRequested()) {
-        Serial.println(F("[SETUP] Startup reset detected: forgetting nickname."));
-        saveNickname("-");
-    }
+    const bool setupRequested = !resumedFromSleep && strlen(nickname) && renameRequested();
 
     initializeEpaper();
 
     // An unnamed board stops here. It does not join, so it never reaches the
     // cloud as an anonymous device and never consumes an enrollment slot --
     // naming it is what commissions it.
-    if (!strlen(nickname)) {
+    if (!strlen(nickname) || setupRequested) {
         runProvisioningPortal();
     }
 
@@ -1097,7 +1154,7 @@ void setup() {
         }
     }
     LMIC_reset();
-    epaper.epd2.setBusyCallback(serviceRadioWhileDisplayBusy);
+    epaper->epd2.setBusyCallback(serviceRadioWhileDisplayBusy);
 
     // Optional: Relax clock tolerance for ESP32 internal RC oscillator
     LMIC_setClockError(MAX_CLOCK_ERROR * 10 / 100);

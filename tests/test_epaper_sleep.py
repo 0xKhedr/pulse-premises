@@ -244,7 +244,8 @@ void LMIC_shutdown() { ++shutdowns; }
 void os_clearCallback(osjob_t*) {}
 void btStop() {}
 struct { void mode(int) {} } WiFi;
-struct { void hibernate() { ++hibernations; } } epaper;
+struct { void hibernate() { ++hibernations; } } panel;
+auto* epaper = &panel;
 struct { void println(const char*) {} template<class... T> void printf(const char*,T...) {} void flush() {} } Serial;
 struct Slept {};
 void esp_deep_sleep_start() { ++sleeps; throw Slept(); }
