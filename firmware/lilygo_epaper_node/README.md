@@ -77,8 +77,9 @@ For example, to ship devices with a Rev 2.2 black and white default:
 ```
 
 Startup Serial output reports the selected setting and color capability.
-On a black/white panel, FPort 21 text and the red logo layer are rendered in
-black; FPort 20/21 payloads and poll status bytes keep their existing meaning.
+On a black/white panel, red text (FPorts 21 and 23) and the red logo layer
+are rendered in black. The payload is the same plain ASCII text on all four
+ports; the poll status bytes keep their existing meaning.
 Full refresh, hibernation, and sleep/wake scheduling apply to both panel types.
 
 There is no reliable automatic panel detection over this module's SPI
@@ -138,8 +139,21 @@ delays and flash writes. An unnamed board stays awake in the setup portal.
 
 Use **Device Management → Send downlink** for the joined device:
 
-- **FPort 20**: replace the whole message body with **black text**.
-- **FPort 21**: replace the whole message body with **red text** (black on monochrome panels).
+| Downlink FPort | Body text | Full-refresh waveform |
+| --- | --- | --- |
+| **20** | Black | Normal |
+| **21** | Red (black on B&W) | Normal |
+| **22** | Black | Fast where supported |
+| **23** | Red (black on B&W) | Fast where supported |
+
+Each packet replaces the whole message body. **New 2 (old 3, Rev 2.2 color)**
+and **new 3 (old 4, Rev 2.2 B&W)** support fast full refresh. **New 1
+(old 1, Rev 2.1 color)** has no selectable fast full waveform and uses normal
+refresh on all four ports. Startup/setup and an unchanged screen's daily
+maintenance always use normal full refresh. The port and text are saved
+together, so the selected mode survives sleep and restart. Changing only
+the port also requests an update, even when the text is identical.
+
 - Format: **UTF-8 text**, using **ASCII characters** only; at most **51 bytes**.
 - Example: `Room 308` followed by a newline and `Meeting at 14:00`.
 - Leave **confirmed** off, then queue the message and wait for an uplink.
@@ -166,7 +180,9 @@ A ruled footer shows, for example,
 a LoRaWAN session, retained during sleep. It does not guarantee current
 gateway reachability.
 The footer is a snapshot at the last full refresh. Status changes follow
-the same 180-second minimum refresh interval as message changes; transient
+the same 180-second minimum refresh interval as message changes, including
+fast-mode messages. Fast selects the display waveform; it does not shorten
+the LoRaWAN polling interval or bypass refresh timing limits. Transient
 join/TX/RX events remain available on USB Serial while awake. The e-paper still
 waits until joined and outside pending radio operations before refreshing.
 
@@ -276,7 +292,7 @@ build and physical display testing. Run the build above before flashing.
 On hardware, verify the selected panel survives power cycling, double-reset
 reopens setup with the existing nickname/selection, and a panel change restarts
 with the correct driver. Also verify that the OLED stays dark, a cold boot joins once, repeated
-`[SLEEP] Session restored` cycles increase FCntUp, a queued FPort 20/21 update
+`[SLEEP] Session restored` cycles increase FCntUp, a queued FPort 20/21/22/23 update
 appears after an uplink, and FPort 42 changes the subsequent wake interval.
 
 ## References

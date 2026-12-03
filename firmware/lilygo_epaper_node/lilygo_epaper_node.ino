@@ -869,6 +869,8 @@ static void initializeEpaper() {
     epaperSpi.begin(EPAPER_CLK, -1, EPAPER_DIN, EPAPER_CS);
     epaper->epd2.selectSPI(epaperSpi, SPISettings(4000000, MSBFIRST, SPI_MODE0));
     // A short reset pulse supports Waveshare's power/reset adapter circuit.
+    // Setup and startup use a normal full refresh on every supported panel.
+    epaper->epd2.selectFastFullUpdate(false);
     epaper->init(115200, true, 2, false);
     epaper->setRotation(0);
     epaper->setTextWrap(false);
@@ -907,8 +909,7 @@ static void applyDisplayDownlink() {
     static uint32_t processedCount = 0;
     if ((LMIC.opmode & OP_TXRXPEND) || processedCount == downlinkObserver.count) return;
     processedCount = downlinkObserver.count;
-    if (downlinkObserver.port != EpaperMessage::BlackPort
-        && downlinkObserver.port != EpaperMessage::RedPort) return;
+    if (!EpaperMessage::supportedPort(downlinkObserver.port)) return;
     EpaperMessage::Message candidate;
     if (!EpaperMessage::decode(downlinkObserver.port, downlinkObserver.bytes,
                                downlinkObserver.length, candidate)) {
@@ -951,7 +952,7 @@ static void drawEpaperBody(const EpaperMessage::Message& message, const char* st
     const int16_t firstBaseline = large ? 160 : 136;
     const int16_t lineHeight = large ? 24 : 18;
     epaper->setFont(large ? &FreeMonoBold12pt7b : &FreeMonoBold9pt7b);
-    epaper->setTextColor(message.port == EpaperMessage::RedPort ? accentColor : GxEPD_BLACK);
+    epaper->setTextColor(EpaperMessage::redText(message.port) ? accentColor : GxEPD_BLACK);
     size_t row = 0, column = 0;
     epaper->setCursor(0, firstBaseline);
     for (const char* c = message.text; *c; ++c) {
@@ -981,8 +982,17 @@ static void refreshEpaperIfDue() {
     const EpaperMessage::Message snapshot = epaperState.desired;
     char status[sizeof(shownEpaperStatus)];
     buildEpaperStatus(status, sizeof(status), snapshot.port);
-    if (!epaperState.due(uptimeMs(), strcmp(status, shownEpaperStatus) != 0)) return;
-    Serial.println(F("[EPAPER] Full refresh starting."));
+    const bool statusChanged = strcmp(status, shownEpaperStatus) != 0;
+    if (!epaperState.due(uptimeMs(), statusChanged)) return;
+    // A periodic maintenance refresh always uses the normal waveform.
+    const bool maintenance = epaperState.hasShown
+        && EpaperMessage::equal(snapshot, epaperState.shown) && !statusChanged;
+    const bool fast = EpaperMessage::fastRefresh(snapshot.port) && !maintenance
+        && epaperPanelSetting != 1;
+    // Virtual no-op on the older color driver, which has no fast full mode.
+    epaper->epd2.selectFastFullUpdate(fast);
+    Serial.println(fast ? F("[EPAPER] Fast full refresh starting.")
+                        : F("[EPAPER] Normal full refresh starting."));
     epaper->setFullWindow();
     epaper->firstPage();
     do { drawEpaperBody(snapshot, status); } while (epaper->nextPage());

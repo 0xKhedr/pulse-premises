@@ -1,17 +1,16 @@
 """Exercise actual display payload validation and refresh scheduling on a host."""
 
-from pathlib import Path
 import shutil
 import subprocess
+from pathlib import Path
 
 import pytest
-
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 @pytest.mark.parametrize("has_color", [False, True], ids=["monochrome", "three_color"])
-def test_epaper_renders_both_text_ports_and_logo_layers(tmp_path, has_color):
+def test_epaper_renders_normal_and_fast_text_ports_and_logo_layers(tmp_path, has_color):
     compiler = shutil.which("g++")
     if not compiler:
         pytest.skip("g++ is required for the firmware simulation")
@@ -63,7 +62,7 @@ struct Display {
 Display* epaper = &screen;
 ''' + draw + r'''
 int main() {
-    for (uint8_t port : {EpaperMessage::BlackPort, EpaperMessage::RedPort}) {
+    for (uint8_t port : {20, 21, 22, 23}) {
         for (const char* text : {"Office closed", "1\n2\n3\n4\n5\n6\n7\n8"}) {
             screen = {};
             EpaperMessage::Message message;
@@ -76,7 +75,7 @@ int main() {
             assert(screen.bitmaps[1].data == guc_logo_red && screen.bitmaps[1].color == accent);
             assert(screen.body == (std::string(text) == "Office closed" ? "Office closed" : "12345678"));
             for (uint16_t color : screen.bodyColors) {
-                assert(color == (port == EpaperMessage::RedPort ? accent : GxEPD_BLACK));
+                assert(color == ((port == 21 || port == 23) ? accent : GxEPD_BLACK));
             }
             assert(screen.labels == std::vector<std::string>({EPAPER_ROOM, EPAPER_NAME, EPAPER_ROLE, "Status"}));
         }
@@ -90,6 +89,102 @@ int main() {
         str(source), "-o", str(executable),
     ], check=True, capture_output=True, text=True)
     subprocess.run([str(executable)], check=True, capture_output=True, text=True)
+
+
+def test_port_selects_refresh_waveform_and_respects_radio_and_sleep_limits(tmp_path):
+    compiler = shutil.which("g++")
+    if not compiler:
+        pytest.skip("g++ is required for the firmware simulation")
+    folder = ROOT / "firmware/lilygo_epaper_node"
+    sketch = (folder / "lilygo_epaper_node.ino").read_text(encoding="utf-8")
+    start = sketch.index("static void refreshEpaperIfDue()")
+    refresh = sketch[start:sketch.index("void do_send(osjob_t* j)", start)]
+    source = tmp_path / "epaper_waveform.cpp"
+    source.write_text(r'''
+#include <cassert>
+#include <cstring>
+#include <vector>
+#include "DisplayMessage.h"
+#define F(x) x
+constexpr unsigned OP_TXRXPEND=1, OP_JOINING=2, OP_TXDATA=4, OP_POLL=8;
+struct { unsigned devaddr=1, opmode=0; } LMIC;
+struct { void println(const char*) {} } Serial;
+uint8_t epaperPanelSetting=5;
+uint32_t now=0;
+bool critical=false, setupWaiting=false;
+uint32_t uptimeMs() { return now; }
+unsigned sec2osticks(unsigned seconds) { return seconds; }
+bool os_queryTimeCriticalJobs(unsigned) { return critical; }
+unsigned setupRefreshWaitMs() { return setupWaiting ? 1 : 0; }
+void buildEpaperStatus(char* output, size_t, uint8_t) { strcpy(output,"JOINED"); }
+EpaperMessage::State epaperState;
+char shownEpaperStatus[67]={};
+struct Display {
+    struct {
+        bool fast=false;
+        void selectFastFullUpdate(bool value) { fast=value; }
+    } epd2;
+    std::vector<bool> modes;
+    unsigned sleeps=0;
+    void setFullWindow() {}
+    void firstPage() { modes.push_back(epd2.fast); }
+    bool nextPage() { return false; }
+    void hibernate() { ++sleeps; }
+} screen;
+Display* epaper=&screen;
+void drawEpaperBody(const EpaperMessage::Message&, const char*) {}
+''' + refresh + r'''
+void select(uint8_t port, const char* text="Message") {
+    assert(EpaperMessage::decode(port,reinterpret_cast<const uint8_t*>(text),strlen(text),epaperState.desired));
+}
+int main() {
+    for (uint8_t panel : {1,3,5}) {
+        epaperPanelSetting=panel;
+        epaperState={}; screen={}; shownEpaperStatus[0]=0; now=0;
+        // Alternating the same text's ports must switch the actual driver mode.
+        for (uint8_t port : {20,22,21,23,20}) {
+            select(port);
+            refreshEpaperIfDue();
+            assert(screen.modes.back()==(panel!=1 && (port==22 || port==23)));
+            assert(epaperState.shown.port==port);
+            assert(screen.sleeps==screen.modes.size());
+            now+=EpaperMessage::MinimumRefreshMs;
+        }
+        select(23); refreshEpaperIfDue();
+        const auto count=screen.modes.size();
+        // A new fast message still respects the existing 180-second minimum.
+        select(22); now+=EpaperMessage::MinimumRefreshMs-1;
+        refreshEpaperIfDue(); assert(screen.modes.size()==count);
+        ++now;
+        critical=true; refreshEpaperIfDue(); assert(screen.modes.size()==count);
+        critical=false;
+        setupWaiting=true; refreshEpaperIfDue(); assert(screen.modes.size()==count);
+        setupWaiting=false;
+        for (unsigned flag : {OP_TXRXPEND,OP_JOINING,OP_TXDATA,OP_POLL}) {
+            LMIC.opmode=flag; refreshEpaperIfDue(); assert(screen.modes.size()==count);
+        }
+        LMIC.opmode=0; LMIC.devaddr=0;
+        refreshEpaperIfDue(); assert(screen.modes.size()==count);
+        LMIC.devaddr=1;
+        refreshEpaperIfDue(); assert(screen.modes.size()==count+1);
+        assert(screen.modes.back()==(panel!=1));
+        // The unchanged screen's daily maintenance uses a normal full refresh.
+        now+=EpaperMessage::MaintenanceRefreshMs;
+        refreshEpaperIfDue(); assert(screen.modes.size()==count+2);
+        assert(!screen.modes.back());
+        select(23,"Next message"); now+=EpaperMessage::MinimumRefreshMs;
+        refreshEpaperIfDue(); assert(screen.modes.back()==(panel!=1));
+    }
+}
+''', encoding="utf-8")
+    executable = tmp_path / "epaper_waveform.exe"
+    compiled = subprocess.run([
+        compiler, "-std=c++11", "-Wall", "-Wextra", "-Werror",
+        "-I", str(folder), str(source), "-o", str(executable),
+    ], capture_output=True, text=True)
+    assert compiled.returncode == 0, compiled.stderr
+    result = subprocess.run([str(executable)], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
 
 
 def test_epaper_message_and_refresh_state(tmp_path):
@@ -111,8 +206,16 @@ int main() {
     assert(text(20, "Room 308\r\nMeeting at 14:00", m));
     assert(m.port == 20 && strcmp(m.text, "Room 308\nMeeting at 14:00") == 0);
     assert(text(21, "Closed", m) && m.port == 21);
+    assert(text(22, "Fast black", m) && m.port == 22);
+    assert(text(23, "Fast red", m) && m.port == 23);
+    assert(!fastRefresh(20) && !fastRefresh(21));
+    assert(fastRefresh(22) && fastRefresh(23));
+    assert(!redText(20) && !redText(22) && redText(21) && redText(23));
     const Message saved = m;
-    assert(!text(42, "Closed", m) && equal(m, saved));
+    const uint8_t invalidPorts[] = {0, 19, 24, 42, 223};
+    for (uint8_t port : invalidPorts) {
+        assert(!text(port, "Closed", m) && equal(m, saved));
+    }
     assert(!decode(20, nullptr, 1, m) && equal(m, saved));
     assert(!text(20, "bad\ttext", m) && equal(m, saved));
     assert(!text(20, "bad\rtext", m));
@@ -161,6 +264,14 @@ int main() {
     state.rendered(snapshot, 300000);
     assert(!equal(state.desired, state.shown));
     assert(state.due(300000 + MinimumRefreshMs));
+    // Mode alone is a meaningful update, including after retained-state restore.
+    text(20, "Same text", state.desired);
+    state.rendered(state.desired, 500000);
+    text(22, "Same text", state.desired);
+    State restored = state;
+    assert(!equal(restored.desired, restored.shown));
+    assert(!restored.due(500000 + MinimumRefreshMs - 1));
+    assert(restored.due(500000 + MinimumRefreshMs));
     assert(decode(20, nullptr, 0, m) && m.text[0] == 0);
 }
 ''', encoding="utf-8")

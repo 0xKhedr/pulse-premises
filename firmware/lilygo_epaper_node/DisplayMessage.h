@@ -4,11 +4,13 @@
 #include <stdint.h>
 #include <string.h>
 
-// Plain ASCII text on port 20 (black) or 21 (red). Each packet replaces the
-// complete body. Keep within the portal's 51-byte downlink limit.
+// Plain ASCII: 20/21 = normal black/red, 22/23 = fast black/red.
+// Each packet replaces the complete body; keep within the 51-byte limit.
 namespace EpaperMessage {
 constexpr uint8_t BlackPort = 20;
 constexpr uint8_t RedPort = 21;
+constexpr uint8_t FastBlackPort = 22;
+constexpr uint8_t FastRedPort = 23;
 constexpr size_t Capacity = 51;
 constexpr size_t Columns = 30;
 constexpr size_t Rows = 8;
@@ -20,8 +22,15 @@ struct Message {
     char text[Capacity + 1] = {};
 };
 
+inline bool supportedPort(uint8_t port) {
+    return port == BlackPort || port == RedPort || port == FastBlackPort || port == FastRedPort;
+}
+
+inline bool redText(uint8_t port) { return port == RedPort || port == FastRedPort; }
+inline bool fastRefresh(uint8_t port) { return port == FastBlackPort || port == FastRedPort; }
+
 inline bool decode(uint8_t port, const uint8_t* bytes, size_t length, Message& output) {
-    if ((port != BlackPort && port != RedPort) || length > Capacity || (length && !bytes)) return false;
+    if (!supportedPort(port) || length > Capacity || (length && !bytes)) return false;
     Message candidate;
     candidate.port = port;
     size_t written = 0, row = 0, column = 0;
