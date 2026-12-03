@@ -2,13 +2,14 @@
 
 #include <stdint.h>
 
-// Project panel presets. Keep IDs stable for devices with saved selections:
+// Three remaining options: new 1 = old 1, new 2 = old 3, new 3 = old 4.
+// Keep stored IDs 1, 3, and 5 stable; the third option (ID 5) replaces old 5:
 // 1 = Rev 2.1 color: GDEW042Z15 (GxEPD2_420c)
 // 3 = Rev 2.2 color: GDEY042Z98 (GxEPD2_420c_GDEY042Z98)
-// 5 = Rev 2.2 black and white: GYE042A87 (GxEPD2_420_GYE042A87)
+// 5 = Rev 2.2 black and white: GDEY042T81 (GxEPD2_420_GDEY042T81)
 // Profiles 2 and 4 have been removed.
 // This is the factory default; the setup page saves a runtime override in NVS.
-// There is no automatic panel detection. Settings 1 and 3 are black/white/red.
+// There is no automatic panel detection. Settings 1 and 3 support red.
 #ifndef SBMS_EPAPER_PANEL
 #define SBMS_EPAPER_PANEL 1
 #endif

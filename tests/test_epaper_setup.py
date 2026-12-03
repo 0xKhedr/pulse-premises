@@ -1,13 +1,62 @@
 """Exercise the e-paper setup page and saved panel selection on a host."""
 
-from pathlib import Path
 import shutil
 import subprocess
+from pathlib import Path
 
 import pytest
 
-
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_three_remaining_options_keep_two_color_panels_and_use_old_four_for_bw(tmp_path):
+    compiler = shutil.which("g++")
+    if not compiler:
+        pytest.skip("g++ is required for the firmware simulation")
+    folder = ROOT / "firmware/lilygo_epaper_node"
+    # Substitute only the library boundary; execute the actual driver factory.
+    (tmp_path / "GxEPD2_3C.h").write_text(r'''
+#pragma once
+#include <cstdint>
+struct GxEPD2_GFX { virtual ~GxEPD2_GFX() {} };
+struct GxEPD2_420c { GxEPD2_420c(int, int, int, int) {} };
+struct GxEPD2_420c_GDEY042Z98 { GxEPD2_420c_GDEY042Z98(int, int, int, int) {} };
+template<class Driver, unsigned Height> struct GxEPD2_3C : GxEPD2_GFX {
+    explicit GxEPD2_3C(Driver) {}
+};
+''', encoding="utf-8")
+    (tmp_path / "GxEPD2_BW.h").write_text(r'''
+#pragma once
+#include "GxEPD2_3C.h"
+struct GxEPD2_420_GDEY042T81 { GxEPD2_420_GDEY042T81(int, int, int, int) {} };
+struct GxEPD2_420_GYE042A87 { GxEPD2_420_GYE042A87(int, int, int, int) {} };
+template<class Driver, unsigned Height> struct GxEPD2_BW : GxEPD2_GFX {
+    explicit GxEPD2_BW(Driver) {}
+};
+''', encoding="utf-8")
+    source = tmp_path / "epaper_profiles.cpp"
+    source.write_text(r'''
+#include <cassert>
+#include "EpaperDriver.h"
+int main() {
+    auto* first = createEpaperDisplay(1); // New 1 = old 1: color.
+    auto* second = createEpaperDisplay(3); // New 2 = old 3: color.
+    auto* third = createEpaperDisplay(5); // New 3 = old 4: black and white.
+    assert((dynamic_cast<GxEPD2_3C<GxEPD2_420c, 300>*>(first)));
+    assert((dynamic_cast<GxEPD2_3C<GxEPD2_420c_GDEY042Z98, 300>*>(second)));
+    assert((dynamic_cast<GxEPD2_BW<GxEPD2_420_GDEY042T81, 300>*>(third)));
+    assert(createEpaperDisplay(2) == nullptr && createEpaperDisplay(4) == nullptr);
+    delete first; delete second; delete third;
+}
+''', encoding="utf-8")
+    executable = tmp_path / "epaper_profiles.exe"
+    compiled = subprocess.run([
+        compiler, "-std=c++11", "-Wall", "-Wextra", "-Werror",
+        "-I", str(tmp_path), "-I", str(folder), str(source), "-o", str(executable),
+    ], capture_output=True, text=True)
+    assert compiled.returncode == 0, compiled.stderr
+    result = subprocess.run([str(executable)], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
 
 
 def test_panel_setup_persists_preselects_validates_and_restarts(tmp_path):
@@ -117,7 +166,7 @@ void checkPage(unsigned panel) {
     }
     assert(page.find("<option value=\"1\">Rev 2.1 color</option>") != std::string::npos);
     assert(page.find("<option value=\"3\">Rev 2.2 color</option>") != std::string::npos);
-    assert(page.find("<option value=\"5\">Rev 2.2 black and white</option>") != std::string::npos);
+    assert(page.find("<option value=\"5\">Rev 2.2 black and white (GDEY042T81)</option>") != std::string::npos);
 }
 int main() {
     loadEpaperPanel(); assert(epaperPanelSetting == SBMS_EPAPER_PANEL);

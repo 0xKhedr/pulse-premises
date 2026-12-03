@@ -17,8 +17,8 @@ inline GxEPD2_GFX* createEpaperDisplay(uint8_t setting) {
             return new (std::nothrow) GxEPD2_3C<GxEPD2_420c_GDEY042Z98, 300>(
                 GxEPD2_420c_GDEY042Z98(EPAPER_CS, EPAPER_DC, EPAPER_RST, EPAPER_BUSY));
         case 5:
-            return new (std::nothrow) GxEPD2_BW<GxEPD2_420_GYE042A87, 300>(
-                GxEPD2_420_GYE042A87(EPAPER_CS, EPAPER_DC, EPAPER_RST, EPAPER_BUSY));
+            return new (std::nothrow) GxEPD2_BW<GxEPD2_420_GDEY042T81, 300>(
+                GxEPD2_420_GDEY042T81(EPAPER_CS, EPAPER_DC, EPAPER_RST, EPAPER_BUSY));
         default:
             return nullptr;
     }

@@ -52,12 +52,14 @@ Check the panel model on the ribbon/back label and choose it in the
 | --- | --- | --- | --- |
 | `1` (default) | Rev 2.1 color | GDEW042Z15 / IL0398 | `GxEPD2_420c` |
 | `3` | Rev 2.2 color | GDEY042Z98 / SSD1683 | `GxEPD2_420c_GDEY042Z98` |
-| `5` | Rev 2.2 black and white | GYE042A87 / SSD1683 (HINK-E042-A07-FPC-A1) | `GxEPD2_420_GYE042A87` |
+| `5` | Rev 2.2 black and white (GDEY042T81) | GDEY042T81 / SSD1683 | `GxEPD2_420_GDEY042T81` |
 
+There are three remaining options: **new 1 = old 1 (color)**,
+**new 2 = old 3 (color)**, and **new 3 = old 4 (black and white)**.
+Their stored IDs remain 1, 3, and 5 respectively. The third option, stored ID
+5, now uses the former old-4 GDEY042T81 driver instead of GYE042A87.
 Profiles 1 and 3 use the three-color wrapper; profile 5 uses the monochrome
-wrapper. These are the project's setup preset names for the panel/controller
-mappings above. Profiles 2 and 4 have been removed. The remaining IDs stay
-unchanged, preserving saved selections of 1, 3 and 5. A saved selection of
+wrapper. Old IDs 2 and 4 remain removed as selectable IDs. A saved selection of
 2 or 4 falls back to the configured factory default until a supported profile
 is saved in setup. One firmware includes all three drivers and
 allocates a framebuffer only for the selected panel. Confirming setup saves

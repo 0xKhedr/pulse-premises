@@ -458,7 +458,7 @@ button:disabled{background:#475569}
 <select id="p" name="epaper_panel" required>
 <option value="1">Rev 2.1 color</option>
 <option value="3">Rev 2.2 color</option>
-<option value="5">Rev 2.2 black and white</option>
+<option value="5">Rev 2.2 black and white (GDEY042T81)</option>
 </select>
 <p style="margin:8px 0 0">Choose the profile for your screen.
 A panel change restarts the device.</p>
