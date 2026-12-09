@@ -1,3 +1,0 @@
-# Container entrypoints must retain Unix line endings on Windows checkouts.
-*.sh text eol=lf
-*.awk text eol=lf
