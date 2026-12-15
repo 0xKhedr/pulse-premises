@@ -57,8 +57,12 @@ inline Page gateway(const char* name, const char* identity, const char* radio,
             snprintf(page.rows[2], 22, "ID %02X%02X%02X%02X%02X%02X", rx.frame[1], rx.frame[2],
                      rx.frame[3], rx.frame[4], rx.frame[5], rx.frame[6]);
             snprintf(page.rows[3], 22, "%ddBm Age:%lus", rx.rssi, (unsigned long)(rx.ageMs / 1000));
-            const int16_t temperature = int16_t((uint16_t(rx.frame[13]) << 8) | rx.frame[14]);
-            snprintf(page.rows[4], 22, "T:%.1fC RH:%.1f%%", temperature / 10.0, rx.frame[15] / 2.0);
+            if (rx.frame[0] == BleRelay::TrackerVersion) {
+                snprintf(page.rows[4], 22, "TRACKER Ref:%ddBm", int(int8_t(rx.frame[13])));
+            } else {
+                const int16_t temperature = int16_t((uint16_t(rx.frame[13]) << 8) | rx.frame[14]);
+                snprintf(page.rows[4], 22, "T:%.1fC RH:%.1f%%", temperature / 10.0, rx.frame[15] / 2.0);
+            }
         } else snprintf(page.rows[2], 22, "No recent BLE samples");
     }
     return page;

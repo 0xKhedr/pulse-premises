@@ -651,10 +651,11 @@ function Inspector({
             />
           </Section>
           <Section title="Location">
+            {site.mapBounds && <p className="muted">Map locked to {site.attributes?.['pulse-map-label'] || 'this campus'}. Pan and zoom within the campus.</p>}
             <p>{site.latitude != null && site.longitude != null ? `${site.latitude.toFixed(5)}, ${site.longitude.toFixed(5)} · zoom ${site.zoom ?? '—'}` : 'Not set. Pan and zoom the map to the site, then save the view.'}</p>
             <button
               type="button"
-              disabled={view.kind !== 'site'}
+              disabled={view.kind !== 'site' || !!site.mapBounds}
               onClick={() => {
                 const state = siteView.current;
                 if (state) void run(() => saveSiteView(site, state), 'Site location saved');

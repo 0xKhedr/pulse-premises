@@ -5,6 +5,7 @@ import { insert, one, pick, query, transaction, update } from './db.mjs';
 import { ApiError, check } from './errors.mjs';
 import { evaluateAlarms, evaluateHealth, publishAlarm, refreshAlarmState, sendAlarmEmail } from './alarms.mjs';
 import { routeBleSample, requireBridge } from './ble.mjs';
+import { routeBleAcknowledgment } from './ble-control.mjs';
 import { applyProfile, createDeviceRow, defaultProfile, deviceRow } from './end-devices.mjs';
 import { deviceIds, publish } from './events.mjs';
 import { sanitizeLabel } from './identity.mjs';
@@ -42,6 +43,7 @@ export async function linkApplication(session, applicationId) {
 }
 
 const SYSTEM_KEYS = new Set(['alarm_active', 'alarm_message', 'battery_percent', 'battery_status', 'battery_voltage', 'node_type', 'payload_version', 'power_source', 'profile_code', 'profile_version', 'rssi', 'snr', 'signal_status', 'spreading_factor', 'bandwidth', 'frequency', 'consumed_airtime', 'received_by_gateways', 'gateway_id', 'transport', 'ble_sensor_id', 'bridge_device_id', 'ble_rssi', 'sample_age_seconds', 'ble_sequence', 'tracking_bridge_count', 'tracking_confidence']);
+SYSTEM_KEYS.add('reference_rssi');
 const ALIASES = { relative_humidity: 'humidity', presence: 'motion', luminosity: 'lux', barometric_pressure: 'pressure', concentration: 'co2' };
 
 /** Validates a decoded payload against the profile's fields; Cayenne channels map to plain keys. */
@@ -150,6 +152,10 @@ export async function ingestUplink(envelope) {
   await query("UPDATE pulse.alarms SET resolved_at=now(), resolved_by='system', resolved_reason='Device telemetry resumed', updated_at=now() WHERE application_id=$1 AND device_id=$2 AND alarm_type='SYSTEM_OFFLINE' AND resolved_at IS NULL", [applicationId, row.device_id]);
 
   const port = Number(uplink.f_port);
+  if (port === 31) {
+    await routeBleAcknowledgment(row, uplink.frm_payload, receivedAt);
+    return;
+  }
   if (port === 10) {
     // The node reports its own name.
     const bytes = Buffer.from(uplink.frm_payload || '', 'base64');

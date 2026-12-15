@@ -27,7 +27,7 @@ async function capacity(bridge) {
 }
 
 /** The Pulse device of a BLE sensor, registered on the bridge on first sight. */
-async function ensureSensor(bridge, sensorId) {
+async function ensureSensor(bridge, sensorId, tracker = false) {
   const existing = await one('SELECT * FROM pulse.end_devices WHERE ble_sensor_id=$1', [sensorId]);
   if (existing) {
     const allowedBridge = existing.role === 'ble_tracker' || existing.bridge_device_id === bridge.device_id;
@@ -41,7 +41,7 @@ async function ensureSensor(bridge, sensorId) {
   const deviceId = `ble-${sensorId.toLowerCase()}`;
   check(!(await deviceRow(bridge.application_id, deviceId)), 'The BLE identity conflicts with an existing device', 'already_exists', 'device_exists');
   let row = await createDeviceRow(bridge.application_id, deviceId, { transport: 'ble' });
-  row = await update('end_devices', row.id, { name: `BLE ${sensorId}`, ble_sensor_id: sensorId, bridge_device_id: bridge.device_id, ble_enabled: true, ble_sequence: -1 });
+  row = await update('end_devices', row.id, { name: `BLE ${sensorId}`, role: tracker ? 'ble_tracker' : 'sensor', ble_sensor_id: sensorId, bridge_device_id: bridge.device_id, ble_enabled: true, ble_sequence: -1 });
   await applyProfile(row, profile, 'valid', 'ble_relay', 'ble_discovery');
   await audit('ble_relay', 'ble_sensor_discovered', 'end_device', deviceId, { sensor_id: sensorId, bridge_device_id: bridge.device_id }, bridge.application_id);
   return deviceRow(bridge.application_id, deviceId);
@@ -50,11 +50,13 @@ async function ensureSensor(bridge, sensorId) {
 export function decodeBleSample(encoded) {
   check(typeof encoded === 'string' && /^[A-Za-z0-9+/]+={0,2}$/.test(encoded), 'Invalid BLE relay Base64');
   const raw = Buffer.from(encoded, 'base64');
-  check(raw.length === 27 && raw[0] === 0xb1, 'Expected a version-1, 27-byte BLE relay frame');
+  check(raw.length === 27 && [0xb1, 0xb2].includes(raw[0]), 'Expected a 27-byte BLE environment or tracker relay frame');
   const expected = createHmac('sha256', relayKey()).update(raw.subarray(0, 16)).digest().subarray(0, 8);
   check(timingSafeEqual(expected, raw.subarray(16, 24)), 'BLE sample authentication failed');
-  const sample = { sensor_id: raw.subarray(1, 7).toString('hex').toUpperCase(), sequence: raw.readUIntBE(7, 6), temperature: raw.readInt16BE(13) / 10, humidity: raw[15] / 2, rssi: raw.readInt8(24), age_seconds: raw.readUInt16BE(25) };
-  check(!['000000000000', 'FFFFFFFFFFFF'].includes(sample.sensor_id) && sample.temperature >= -80 && sample.temperature <= 125 && sample.humidity <= 100, 'The BLE identity or reading is invalid');
+  const tracker = raw[0] === 0xb2;
+  const sample = { sensor_id: raw.subarray(1, 7).toString('hex').toUpperCase(), sequence: raw.readUIntBE(7, 6), tracker, ...(tracker ? { reference_rssi: raw.readInt8(13) } : { temperature: raw.readInt16BE(13) / 10, humidity: raw[15] / 2 }), rssi: raw.readInt8(24), age_seconds: raw.readUInt16BE(25) };
+  check(!['000000000000', 'FFFFFFFFFFFF'].includes(sample.sensor_id), 'The BLE identity is invalid');
+  check(tracker ? sample.reference_rssi >= -100 && sample.reference_rssi <= -20 && raw[14] === 0 && raw[15] === 0 : sample.temperature >= -80 && sample.temperature <= 125 && sample.humidity <= 100, 'The BLE reading is invalid');
   check(sample.rssi >= -127 && sample.rssi <= 0 && sample.age_seconds <= 300, 'The BLE sample is too old or has an invalid signal strength');
   return sample;
 }
@@ -64,12 +66,15 @@ export async function routeBleSample(bridgeRow, encoded, receivedAt) {
   const sample = decodeBleSample(encoded);
   return transaction(async () => {
     const bridge = await requireBridge(bridgeRow.application_id, bridgeRow.device_id);
-    const sensor = await ensureSensor(bridge, sample.sensor_id);
+    const sensor = await ensureSensor(bridge, sample.sensor_id, sample.tracker);
+    check(!sample.tracker || sensor.role === 'ble_tracker', 'Enable indoor tracker mode for this BLE identity', 'failed_precondition', 'not_a_tracker');
     const baseTelemetry = {
-      temperature_1: sample.temperature,
-      relative_humidity_2: sample.humidity,
-      temperature: sample.temperature,
-      humidity: sample.humidity,
+      ...(sample.tracker ? { reference_rssi: sample.reference_rssi } : {
+        temperature_1: sample.temperature,
+        relative_humidity_2: sample.humidity,
+        temperature: sample.temperature,
+        humidity: sample.humidity,
+      }),
       transport: 'ble',
       ble_sensor_id: sample.sensor_id,
       bridge_device_id: bridge.device_id,
@@ -91,7 +96,7 @@ export async function routeBleSample(bridgeRow, encoded, receivedAt) {
       );
       check(sighting, 'Duplicate or replayed BLE sample', 'aborted', 'ble_replay');
 
-      const estimate = await locateTracker(bridge.application_id, sensor.device_id, receivedAt);
+      const estimate = await locateTracker(bridge.application_id, sensor.device_id, receivedAt, sample.reference_rssi);
       const patch = {
         ble_sequence: Math.max(Number(sensor.ble_sequence ?? -1), sample.sequence),
         ble_rssi: sample.rssi,

@@ -1,20 +1,22 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import secrets
 import sys
 from pathlib import Path
 
-from dotenv import set_key
+from dotenv import dotenv_values, set_key
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from app.config import Settings
-from app.services.lorawan_identity import dev_eui_namespace_mask, normalize_hex
-
-settings = Settings(_env_file=PROJECT_ROOT / ".env")
+def normalize_hex(value: str, length: int, name: str) -> str:
+    result = str(value or "").strip().upper()
+    if len(result) != length or any(c not in "0123456789ABCDEF" for c in result):
+        raise ValueError(f"{name} must contain exactly {length} hexadecimal characters")
+    return result
 
 
 def byte_list(hex_value: str, *, reverse: bool = False) -> list[str]:
@@ -45,15 +47,17 @@ def main() -> int:
     )
     args = parser.parse_args()
     try:
-        join_eui = normalize_hex(settings.JOIN_EUI, 16, "JOIN_EUI")
+        settings = dotenv_values(PROJECT_ROOT / ".env")
+        join_eui = normalize_hex(settings.get("JOIN_EUI", ""), 16, "JOIN_EUI")
         if args.generate_app_key:
             app_key = secrets.token_hex(16).upper()
             env_path = PROJECT_ROOT / ".env"
             set_key(str(env_path), "LORAWAN_APP_KEY", app_key, quote_mode="never")
             print("Generated a new shared AppKey and stored it in .env (value hidden).")
         else:
-            app_key = normalize_hex(settings.LORAWAN_APP_KEY, 32, "LORAWAN_APP_KEY")
-        namespace_mask = dev_eui_namespace_mask(settings.TTN_APP_ID)
+            app_key = normalize_hex(settings.get("LORAWAN_APP_KEY", ""), 32, "LORAWAN_APP_KEY")
+        namespace = str(settings.get("DEVEUI_NAMESPACE") or settings.get("TTN_APP_ID") or "smart-building-lora-2")
+        namespace_mask = hashlib.sha256(namespace.strip().lower().encode()).digest()[:8].hex().upper()
         content = (
             "#pragma once\n\n"
             "// Generated from .env; shared by every SBMS LoRaWAN node.\n"
@@ -69,20 +73,24 @@ def main() -> int:
         # the network needs its own copy of the header rather than a shared one.
         # Each is gitignored.
         for sketch in (
-            "lilygo_cayenne_lpp_node",
-            "lilygo_environment_lpp_node",
-            "lilygo_ble_gateway",
-            "lilygo_epaper_node",
-            "lilygo_gps_lpp_node",
-            "lilygo_sr04_lpp_node",
-            "espcam_lorawan_node",
+            "miscellaneous/lilygo_cayenne_lpp_node",
+            "temp_humid_lorawan_device",
+            "ble_gateway",
+            "epaper_lorawan_device",
+            "miscellaneous/lilygo_gps_lpp_node",
+            "miscellaneous/lilygo_sr04_lpp_node",
+            "miscellaneous/espcam_lorawan_node",
         ):
             target = (
-                PROJECT_ROOT / "firmware" / sketch / "lorawan_credentials.h"
+                PROJECT_ROOT / "firmware" / sketch / "lorawan_credentials.private.h"
             )
             if not target.parent.is_dir():
                 continue
             target.write_text(content, encoding="utf-8")
+            target.with_name("lorawan_credentials.h").write_text(
+                '#pragma once\n// Private credentials are generated locally from the deployment .env.\n#include "lorawan_credentials.private.h"\n',
+                encoding="utf-8",
+            )
             print(f"Generated {target}")
         return 0
     except Exception as exc:

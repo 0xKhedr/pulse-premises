@@ -164,11 +164,11 @@ function solve3x3(M, v) {
 }
 
 /** Loads recent sightings from placed bridges for a tracker and computes its indoor position + zone. */
-export async function locateTracker(applicationId, deviceId, at = new Date()) {
+export async function locateTracker(applicationId, deviceId, at = new Date(), referenceRssi) {
   const windowSeconds = Math.max(10, integer('BLE_TRACKER_WINDOW_SECONDS', 120));
   const cutoff = new Date(at.getTime() - windowSeconds * 1000);
   const rows = await query(
-    `SELECT s.bridge_device_id, s.rssi, s.observed_at, b.building_id, b.floor_id, b.x, b.y
+    `SELECT s.bridge_device_id, s.rssi, s.observed_at, s.sample_age, b.building_id, b.floor_id, b.x, b.y
      FROM pulse.ble_sightings s
      JOIN pulse.end_devices b ON b.application_id=s.application_id AND b.device_id=s.bridge_device_id
      WHERE s.application_id=$1 AND s.device_id=$2 AND s.observed_at >= $3
@@ -182,9 +182,9 @@ export async function locateTracker(applicationId, deviceId, at = new Date()) {
     floor_id: r.floor_id,
     x: Number(r.x),
     y: Number(r.y),
-    age_seconds: Math.max(0, (at.getTime() - new Date(r.observed_at).getTime()) / 1000),
-  }));
-  const estimate = estimatePosition(sightings);
+    age_seconds: Math.max(0, (at.getTime() - new Date(r.observed_at).getTime()) / 1000) + Number(r.sample_age || 0),
+  })).filter(s => s.age_seconds <= windowSeconds);
+  const estimate = estimatePosition(sightings, { txPower: referenceRssi });
   if (!estimate) return null;
 
   // Match the estimated point against zones on the same floor (or site map).

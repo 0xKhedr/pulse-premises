@@ -114,9 +114,12 @@ later samples. The bridge does not deep-sleep while scanning.
 
 Use **Devices -> Configuration -> Queue send-rate change** for the bridge's
 global interval: existing FPort42 six-byte protocol, 30..86400 seconds, saved
-as `sbms/bridge_interval`. This does not configure individual BLE sensors; their
-sample interval is set over USB. Direct LoRaWAN downlinks to BLE children and
-GATT configuration are not supported. Children are excluded from downlink targets.
+as `sbms/bridge_interval`. Individual environmental BLE sensors now accept
+authenticated sampling-interval and message commands through their assigned
+bridge. Use the child's Configuration or Downlinks tab; messages blink its LED
+twice. See [BLE downlinks](../../deploy/BLE_DOWNLINKS.md) for both firmware updates,
+acknowledgments, delivery timing and the protocol. The relay uses advertising,
+without a GATT connection or separate LoRaWAN registration for the child.
 
 ## Packet specification
 

@@ -244,7 +244,7 @@ export function endDeviceRoutes(add) {
     check(!(await one('SELECT 1 FROM pulse.end_devices WHERE application_id=$1 AND bridge_device_id=$2', [applicationId, row.device_id])), "Reassign or remove the bridge's BLE sensors first", 'failed_precondition', 'bridge_in_use');
     await transaction(async () => {
       await query("UPDATE pulse.alarms SET resolved_at=now(), resolved_by=$3, resolved_reason='Device deleted', updated_at=now() WHERE application_id=$1 AND device_id=$2 AND resolved_at IS NULL", [applicationId, row.device_id, context.session.user_id]);
-      for (const table of ['alarm_rule_states', 'alarm_rule_overrides', 'ble_sightings']) await query(`DELETE FROM pulse.${table} WHERE application_id=$1 AND device_id=$2`, [applicationId, row.device_id]);
+      for (const table of ['alarm_rule_states', 'alarm_rule_overrides', 'ble_sightings', 'ble_downlinks']) await query(`DELETE FROM pulse.${table} WHERE application_id=$1 AND device_id=$2`, [applicationId, row.device_id]);
       await query('DELETE FROM pulse.end_devices WHERE id=$1', [row.id]);
       await query("UPDATE pulse.enrollment_candidates SET status='rejected', decided_by=$3, decided_at=now(), updated_at=now() WHERE application_id=$1 AND device_id=$2", [applicationId, row.device_id, context.session.user_id]);
     });

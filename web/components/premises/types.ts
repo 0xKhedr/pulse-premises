@@ -10,6 +10,8 @@ export type Site = {
   latitude?: number | null;
   longitude?: number | null;
   zoom?: number | null;
+  /** GPS map bounds [west, south, east, north]; keeps navigation inside the site. */
+  mapBounds?: [number, number, number, number] | null;
   attributes?: Record<string, string>;
 };
 export type Building = { id: string; site_id: string; name: string; footprint?: Polygon | null };

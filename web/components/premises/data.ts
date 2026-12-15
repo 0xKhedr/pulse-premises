@@ -57,12 +57,20 @@ const located = (location?: Location) => (location && Number.isFinite(location.l
 
 export function siteFrom(app: TtsApplication): Site {
   const attributes = app.attributes ?? {};
+  let mapBounds: Site['mapBounds'] = null;
+  try {
+    const bounds = JSON.parse(attributes['pulse-map-bounds'] || 'null');
+    if (Array.isArray(bounds) && bounds.length === 4 && bounds.every(Number.isFinite)
+      && bounds[0] >= -180 && bounds[2] <= 180 && bounds[1] >= -85 && bounds[3] <= 85
+      && bounds[0] < bounds[2] && bounds[1] < bounds[3]) mapBounds = bounds as NonNullable<Site['mapBounds']>;
+  } catch { /* An invalid optional map restriction leaves the normal site view available. */ }
   return {
     id: app.ids.application_id,
     name: app.name || app.ids.application_id,
     latitude: num(attributes[LATITUDE]),
     longitude: num(attributes[LONGITUDE]),
     zoom: num(attributes[ZOOM]),
+    mapBounds,
     attributes,
   };
 }
@@ -225,6 +233,7 @@ const placementMessage = (place: Place) => ({
 
 /** Changes the site's map view (TTS application attributes). */
 export async function saveSiteView(site: Site, view: { latitude: number; longitude: number; zoom: number }) {
+  if (site.mapBounds) throw new Error('This site map is locked to its campus.');
   const attributes = { ...(site.attributes ?? {}), [LATITUDE]: String(view.latitude), [LONGITUDE]: String(view.longitude), [ZOOM]: String(view.zoom) };
   await requestJson(tts('applications', site.id), { method: 'PUT', json: { application: { ids: { application_id: site.id }, attributes }, field_mask: { paths: ['attributes'] } } });
 }

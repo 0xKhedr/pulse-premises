@@ -27,7 +27,22 @@ const hostname = process.env.HOSTNAME || '0.0.0.0';
 const app = next({ dev, hostname, port });
 await app.prepare();
 const handler = app.getRequestHandler();
-const server = http.createServer((request, response) => handler(request, response));
+const server = http.createServer(async (request, response) => {
+  if (request.url?.split('?')[0] === '/healthz') {
+    try {
+      const { ready, query } = await import('./server/db.mjs');
+      await ready();
+      await query('SELECT 1');
+      response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      response.end(JSON.stringify({ status: 'ok', runtime: 'nodejs', database: 'postgresql' }));
+    } catch {
+      response.writeHead(503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      response.end(JSON.stringify({ status: 'unavailable' }));
+    }
+    return;
+  }
+  return handler(request, response);
+});
 startRuntime();
 server.listen(port, hostname, () => console.log(`Pulse ready at http://localhost:${port}`));
 

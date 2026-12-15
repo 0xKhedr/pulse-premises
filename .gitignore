@@ -14,6 +14,8 @@ Thumbs.db
 
 # Data & Config
 *.db
+*.db-wal
+*.db-shm
 *.whl
 *.csv
 .env
@@ -43,6 +45,8 @@ uploads/*
 build/
 node_modules
 **/ble_network_key.h
+**/lorawan_credentials.h
+**/lorawan_credentials.private.h
 firmware/lilygo_ble_gateway/lorawan_credentials.h
 /client
 

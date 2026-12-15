@@ -2,6 +2,7 @@ import { cookies } from 'next/headers';
 import { notFound, redirect } from 'next/navigation';
 import { sessionFromCookie } from '@/server/auth.mjs';
 import { tts, TtsError } from '@/server/tts.mjs';
+import { handleApi } from '@/server/api.mjs';
 
 /** The signed-in TTS user. */
 export type User = { id: string; name: string; is_admin: boolean };
@@ -32,6 +33,12 @@ export async function readAsUser<T>(nextPath: string, path: string): Promise<{ u
   const current = await session();
   if (!current) redirect(`/login?next=${encodeURIComponent(nextPath)}`);
   try {
+    if (path.startsWith('/api/v3/pulse/')) {
+      const response = await handleApi(new Request(`http://pulse.internal${path}`, { headers: { cookie: (await cookies()).toString() } }));
+      if ([403, 404].includes(response.status)) notFound();
+      if (!response.ok) throw new Error(`Unable to read the Pulse resource (${response.status})`);
+      return { user: { id: current.user_id, name: current.user_id, is_admin: current.is_admin }, value: await response.json() as T };
+    }
     return { user: { id: current.user_id, name: current.user_id, is_admin: current.is_admin }, value: (await tts(current, 'GET', path)) as T };
   } catch (error) {
     if (error instanceof TtsError && [403, 404].includes(error.status)) notFound();

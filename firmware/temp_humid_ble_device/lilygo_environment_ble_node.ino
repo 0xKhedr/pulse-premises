@@ -25,6 +25,102 @@ static BleSetup::Portal setupPortal(false);
 static Adafruit_SSD1306 display(128, 64, &Wire, -1);
 static bool oledReady = false;
 static char sensorIdText[13] = "";
+#ifndef SBMS_STATUS_LED_PIN
+#define SBMS_STATUS_LED_PIN 25
+#endif
+struct ControlState {
+    uint64_t sequence=0;
+    uint32_t interval=30;
+    uint32_t magic=0x424C4331;
+    uint8_t kind=0, length=0;
+    uint16_t checksum=0;
+};
+static ControlState controlState;
+RTC_DATA_ATTR static BleControl::MessageBuffer incomingMessage;
+static uint8_t sensorIdentity[6], receivedControl[BleControl::FrameSize];
+static portMUX_TYPE controlLock=portMUX_INITIALIZER_UNLOCKED;
+static bool controlPending=false;
+static NimBLEAdvertising* advertiser=nullptr;
+static uint32_t ackStartedAt=0;
+
+static bool persistControl(const ControlState& state) {
+    Preferences prefs;if (!prefs.begin("sbms_ble",false)) return false;
+    const bool saved=prefs.putBytes("control",&state,sizeof(state))==sizeof(state);
+    prefs.end();return saved;
+}
+static bool loadControl() {
+    controlState.interval=intervalSeconds;
+    Preferences prefs;if (!prefs.begin("sbms_ble",false)) return false;
+    const size_t length=prefs.getBytesLength("control");
+    const bool loaded=length==0 || (length==sizeof(controlState)
+        && prefs.getBytes("control",&controlState,sizeof(controlState))==sizeof(controlState));
+    prefs.end();
+    if (!loaded || controlState.magic!=0x424C4331 || controlState.sequence>BleControl::MaxSequence
+        || controlState.interval<30 || controlState.interval>86400) return false;
+    intervalSeconds=controlState.interval;
+    if (esp_sleep_get_wakeup_cause()!=ESP_SLEEP_WAKEUP_TIMER) incomingMessage=BleControl::MessageBuffer{};
+    return true;
+}
+static void acknowledgeControl() {
+    uint8_t manufacturer[BleControl::FrameSize+2]={0xFF,0xFF};
+    auto* frame=manufacturer+2;
+    frame[0]=controlState.kind==BleControl::Message ? BleControl::MessageAck : BleControl::IntervalAck;
+    memcpy(frame+1,sensorIdentity,6);
+    uint64_t sequence=controlState.sequence;
+    for(int i=12;i>=7;--i){frame[i]=sequence&0xFF;sequence>>=8;}
+    if(frame[0]==BleControl::IntervalAck) {
+        frame[13]=controlState.interval>>16;frame[14]=controlState.interval>>8;frame[15]=controlState.interval;
+    } else {
+        frame[13]=controlState.length;frame[14]=controlState.checksum>>8;frame[15]=controlState.checksum;
+    }
+    if (!BleRelay::signBytes(frame,BleControl::BodySize)) return;
+    advertiser->stop();
+    NimBLEAdvertisementData data;data.setFlags(0x06);data.setManufacturerData(manufacturer,sizeof(manufacturer));
+    if(advertiser->setAdvertisementData(data) && advertiser->start() && !ackStartedAt)ackStartedAt=millis();
+}
+static void processSensorControl() {
+    uint8_t frame[BleControl::FrameSize];bool pending=false;
+    portENTER_CRITICAL(&controlLock);
+    if(controlPending){memcpy(frame,receivedControl,sizeof(frame));controlPending=false;pending=true;}
+    portEXIT_CRITICAL(&controlLock);
+    if(!pending)return;
+    const uint64_t sequence=BleControl::sequence(frame);
+    if(sequence<controlState.sequence)return;
+    if(sequence==controlState.sequence) {
+        if((frame[0]==BleControl::Interval && controlState.kind==BleControl::Interval && BleControl::argument(frame)==controlState.interval)
+            || (frame[0]==BleControl::MessageStart && controlState.kind==BleControl::Message && frame[13]==controlState.length)) acknowledgeControl();
+        return;
+    }
+    ControlState next=controlState;next.sequence=sequence;
+    if(frame[0]==BleControl::Interval) {
+        next.kind=BleControl::Interval;next.interval=BleControl::argument(frame);next.length=0;next.checksum=0;
+    } else {
+        if((incomingMessage.counter && sequence<incomingMessage.counter) || !incomingMessage.ingest(frame) || !incomingMessage.complete())return;
+        next.kind=BleControl::Message;next.length=incomingMessage.length;
+        next.checksum=BleControl::checksum(incomingMessage.bytes,incomingMessage.length);
+    }
+    if(!persistControl(next)){Serial.println(F("[CONTROL] Save failed; command not acknowledged."));return;}
+    controlState=next;intervalSeconds=next.interval;
+    if(next.kind==BleControl::Message) {
+        Serial.print(F("[MESSAGE] "));Serial.write(incomingMessage.bytes,incomingMessage.length);Serial.println();
+        for(unsigned i=0;i<2;++i){digitalWrite(SBMS_STATUS_LED_PIN,HIGH);delay(150);digitalWrite(SBMS_STATUS_LED_PIN,LOW);delay(150);}
+        incomingMessage=BleControl::MessageBuffer{};
+    } else Serial.printf("[CONTROL] Sampling interval saved: %lu seconds\n",(unsigned long)intervalSeconds);
+    acknowledgeControl();
+}
+class ControlScan : public NimBLEScanCallbacks {
+    void onResult(const NimBLEAdvertisedDevice* device) override {
+        const std::string data=device->getManufacturerData();
+        if(data.size()!=BleControl::FrameSize+2 || uint8_t(data[0])!=0xFF || uint8_t(data[1])!=0xFF)return;
+        const auto* frame=reinterpret_cast<const uint8_t*>(data.data()+2);
+        if((frame[0]!=BleControl::Interval && frame[0]!=BleControl::MessageStart && frame[0]!=BleControl::MessagePart)
+            || memcmp(frame+1,sensorIdentity,6)!=0 || !BleRelay::controlAuthenticated(frame,BleControl::FrameSize))return;
+        portENTER_CRITICAL(&controlLock);
+        memcpy(receivedControl,frame,BleControl::FrameSize);controlPending=true;
+        portEXIT_CRITICAL(&controlLock);
+    }
+};
+static ControlScan controlScan;
 
 static void showSensorSetup(const char* ssid, const char* password) {
     if (oledReady) BleScreen::draw(display, BleScreen::setup(false, sensorIdText, ssid, password));
@@ -202,7 +298,10 @@ static void coldBootConsole() {
                 if (digits && seconds>=30 && seconds<=86400) {
                     Preferences prefs;
                     if (prefs.begin("sbms_ble",false)) {
-                        if (prefs.putUInt("interval",seconds)==sizeof(seconds)) intervalSeconds=seconds;
+                        if (prefs.putUInt("interval",seconds)==sizeof(seconds)) {
+                            ControlState next=controlState;next.interval=seconds;
+                            if (persistControl(next)) {controlState=next;intervalSeconds=seconds;setupPortal.interval=seconds;}
+                        }
                         prefs.end();
                     }
                 }
@@ -215,6 +314,7 @@ static void coldBootConsole() {
 
 void setup() {
     Serial.begin(115200);
+    pinMode(SBMS_STATUS_LED_PIN,OUTPUT);digitalWrite(SBMS_STATUS_LED_PIN,LOW);
     Wire.begin(21,22); Wire.setTimeOut(50);
     Wire.beginTransmission(0x3C);
     oledReady = Wire.endTransmission() == 0
@@ -228,15 +328,20 @@ void setup() {
     }
     for (unsigned i = 0; i < 6; ++i) snprintf(sensorIdText + i * 2, 3, "%02X", identity[i]);
     Serial.print(F("[BLE SENSOR ID] ")); for (auto b:identity) Serial.printf("%02X",b); Serial.println();
+    memcpy(sensorIdentity,identity,6);
     setupPortal.identity = sensorIdText;
     setupPortal.load();
     intervalSeconds = setupPortal.interval;
+    if(!loadControl()){Serial.println(F("[CONTROL] Invalid persistent state; reset storage only after re-enrolling."));while(true)delay(1000);}
+    setupPortal.interval=intervalSeconds;
     if (oledReady) BleScreen::draw(display, BleScreen::sensor(sensorIdText, "Starting...", false, 0, 0, "Double RST for setup", intervalSeconds));
     if (setupPortal.requested(esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER, coldBootConsole)) {
         if (!setupPortal.run(showSensorSetup)) {
             if (oledReady) BleScreen::draw(display, BleScreen::sensor(sensorIdText, "Setup error", false, 0, 0, "Wi-Fi setup failed", intervalSeconds));
             while (true) delay(1000);
         }
+        ControlState next=controlState;next.interval=setupPortal.interval;
+        if(!persistControl(next)){Serial.println(F("[CONTROL] Settings save failed."));while(true)delay(1000);}
         ESP.restart();
         return;
     }
@@ -246,14 +351,21 @@ void setup() {
     uint64_t counter;
     const bool measured = readEnvironmentalSensor(temperature,humidity);
     bool advertised = false;
+    NimBLEDevice::init("");
+    advertiser=NimBLEDevice::getAdvertising();
+    advertiser->setConnectableMode(BLE_GAP_CONN_MODE_NON);
+    advertiser->enableScanResponse(false);
+    advertiser->setMinInterval(160);advertiser->setMaxInterval(240);
+    auto* scanner=NimBLEDevice::getScan();
+    scanner->setScanCallbacks(&controlScan,true);scanner->setActiveScan(false);
+    scanner->setInterval(100);scanner->setWindow(90);scanner->setMaxResults(0);
+    scanner->start(0);
     const char* phase = measured ? "Counter save failed" : "Check sensor wiring";
     if (measured && reserveSequence(counter)) {
         uint8_t manufacturer[BleRelay::FrameSize+2]={0xFF,0xFF};
         BleRelay::body(manufacturer+2,identity,counter,int16_t(lroundf(temperature*10)),uint8_t(lroundf(humidity*2)));
         phase = "BLE signing failed";
         if (BleRelay::sign(manufacturer+2)) {
-            NimBLEDevice::init("");
-            auto* advertiser=NimBLEDevice::getAdvertising();
             advertiser->setConnectableMode(BLE_GAP_CONN_MODE_NON);
             advertiser->enableScanResponse(false);
             NimBLEAdvertisementData data;
@@ -266,15 +378,18 @@ void setup() {
                 if (oledReady) BleScreen::draw(display, BleScreen::sensor(sensorIdText, sensorName, true,
                     temperature, humidity, "BLE: ADVERTISING", intervalSeconds));
                 Serial.printf("[BLE] Sample %llu: %.1f C, %.1f %%RH\n",(unsigned long long)counter,temperature,humidity);
-                delay(3000);
-                advertiser->stop();
             } else {
                 phase = "Advertising failed";
                 Serial.println(F("[BLE] Advertising failed; no sample broadcast."));
             }
-            NimBLEDevice::deinit(true);
         }
     } else Serial.println(F("[BLE] No valid measurement or counter reservation; no fabricated data sent."));
+    const uint32_t listenStarted=millis();
+    while(uint32_t(millis()-listenStarted)<8000
+        && (uint32_t(millis()-listenStarted)<5000 || (ackStartedAt && uint32_t(millis()-ackStartedAt)<1200))) {
+        processSensorControl();delay(5);
+    }
+    scanner->stop();advertiser->stop();NimBLEDevice::deinit(true);
     if (!advertised && oledReady) {
         BleScreen::draw(display, BleScreen::sensor(sensorIdText, sensorName, measured,
             temperature, humidity, phase, intervalSeconds));

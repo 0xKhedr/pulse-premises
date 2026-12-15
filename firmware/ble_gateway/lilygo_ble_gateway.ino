@@ -49,6 +49,65 @@ static bool oledReady = false;
 static char devEuiText[17] = "";
 static const char* radioState = "STARTING";
 static uint32_t completedTransmissions = 0;
+static BleControl::Queue commands;
+static NimBLEAdvertising* controlAdvertiser = nullptr;
+static uint8_t pendingControl[BleControl::MaxCommand], pendingAck[BleControl::FrameSize];
+static size_t pendingControlLength = 0, sendingControl = BleControl::Slots;
+static bool controlAckPending = false, controlSavePending = false;
+static uint64_t sendingControlSequence = 0;
+
+static bool saveCommands(const BleControl::Queue& value) {
+    Preferences prefs;
+    if (!prefs.begin("sbms_control",false)) return false;
+    const bool saved=prefs.putBytes("queue",&value,sizeof(value))==sizeof(value);
+    prefs.end();return saved;
+}
+static void loadCommands() {
+    Preferences prefs;if (!prefs.begin("sbms_control",true)) return;
+    BleControl::Queue stored;
+    const bool found=prefs.getBytesLength("queue")==sizeof(stored)
+        && prefs.getBytes("queue",&stored,sizeof(stored))==sizeof(stored);
+    prefs.end();
+    if (!found || stored.magic!=commands.magic) return;
+    for (const auto& entry:stored.entries) if (entry.length) {
+        if (entry.length>BleControl::MaxCommand || !BleRelay::controlAuthenticated(entry.command,entry.length)
+            || (entry.acknowledged && (!BleRelay::controlAuthenticated(entry.ack,BleControl::FrameSize)
+                || !BleControl::ackMatches(entry.command,entry.length,entry.ack)))) return;
+    }
+    commands=stored;
+    for(auto& entry:commands.entries)entry.part=0;
+    commands.cursor=0;
+}
+static void processControl() {
+    if (os_queryTimeCriticalJobs(sec2osticks(2))) return;
+    if (pendingControlLength) {
+        BleControl::Queue candidate=commands;
+        if (BleRelay::controlAuthenticated(pendingControl,pendingControlLength)
+            && candidate.accept(pendingControl,pendingControlLength) && saveCommands(candidate)) {
+            commands=candidate;Serial.println(F("[BLE CONTROL] Command stored; waiting for sensor."));
+        } else Serial.println(F("[BLE CONTROL] Command rejected or queue storage unavailable; retry from platform."));
+        pendingControlLength=0;
+    }
+    uint8_t ack[BleControl::FrameSize];bool received=false;
+    portENTER_CRITICAL(&sampleLock);
+    if (controlAckPending) {memcpy(ack,pendingAck,sizeof(ack));controlAckPending=false;received=true;}
+    portEXIT_CRITICAL(&sampleLock);
+    if (received) {
+        BleControl::Queue candidate=commands;
+        if (candidate.acknowledge(ack) && saveCommands(candidate)) {
+            commands=candidate;Serial.println(F("[BLE CONTROL] Sensor applied command; acknowledgement queued."));
+        }
+    }
+    if (controlSavePending && saveCommands(commands)) controlSavePending=false;
+    static uint32_t lastBroadcast=0;
+    if (!controlAdvertiser || uint32_t(millis()-lastBroadcast)<250) return;
+    lastBroadcast=millis();
+    uint8_t manufacturer[BleControl::FrameSize+2]={0xFF,0xFF};
+    controlAdvertiser->stop();
+    if (!commands.nextBroadcast(manufacturer+2) || !BleRelay::signBytes(manufacturer+2,BleControl::BodySize)) return;
+    NimBLEAdvertisementData data;data.setFlags(0x06);data.setManufacturerData(manufacturer,sizeof(manufacturer));
+    if (controlAdvertiser->setAdvertisementData(data)) controlAdvertiser->start();
+}
 
 static void showGatewayMessage(const char* message) {
     if (!oledReady) return;
@@ -85,6 +144,13 @@ class SensorScan : public NimBLEScanCallbacks {
         const std::string data = device->getManufacturerData();
         if (data.size() != BleRelay::FrameSize + 2 || uint8_t(data[0]) != 0xFF || uint8_t(data[1]) != 0xFF) return;
         const auto* frame = reinterpret_cast<const uint8_t*>(data.data() + 2);
+        if (frame[0]==BleControl::IntervalAck || frame[0]==BleControl::MessageAck) {
+            if (!BleRelay::controlAuthenticated(frame,BleControl::FrameSize)) return;
+            portENTER_CRITICAL(&sampleLock);
+            memcpy(pendingAck,frame,BleControl::FrameSize);controlAckPending=true;
+            portEXIT_CRITICAL(&sampleLock);
+            return;
+        }
         if (!BleRelay::authenticated(frame, BleRelay::FrameSize)) return;
         portENTER_CRITICAL(&sampleLock);
         samples.ingest(frame, BleRelay::FrameSize, device->getRSSI(), millis());
@@ -101,13 +167,19 @@ static void sendPacket(osjob_t*) {
         return;
     }
     if (scanner) scanner->stop();
+    if (controlAdvertiser) controlAdvertiser->stop();
     txActive = true;
     sendingSlot = BleRelay::Slots;
+    sendingControl = BleControl::Slots;
     uint8_t payload[BleRelay::RelaySize] = {BleRelay::Version};
     size_t length = 1;
     uint8_t port = BleRelay::HeartbeatPort;
-    bool namePacket = nicknamePending;
-    if (namePacket) {
+    const bool hasAck=commands.nextAck(payload,sendingControl);
+    bool namePacket = nicknamePending && !hasAck;
+    if (hasAck) {
+        port=BleControl::AckPort;length=BleControl::FrameSize;
+        sendingControlSequence=BleControl::sequence(payload);
+    } else if (namePacket) {
         port = 10;
     } else {
         portENTER_CRITICAL(&sampleLock);
@@ -142,12 +214,23 @@ void onEvent(ev_t event) {
             samples.sent(sendingSlot, sendingSequence);
             portEXIT_CRITICAL(&sampleLock);
             sendingSlot = BleRelay::Slots;
+            if (sendingControl<BleControl::Slots) {
+                commands.sent(sendingControl,sendingControlSequence);controlSavePending=true;
+            }
+            sendingControl=BleControl::Slots;
             txActive = false;
             if ((LMIC.txrxFlags & TXRX_PORT) && LMIC.dataBeg > 0 && LMIC.dataLen == sizeof(pendingConfig)
                 && size_t(LMIC.dataBeg) + LMIC.dataLen <= sizeof(LMIC.frame)
                 && LMIC.frame[LMIC.dataBeg - 1] == SendRateConfig::Port) {
                 memcpy(pendingConfig, LMIC.frame + LMIC.dataBeg, sizeof(pendingConfig));
                 configPending = true;
+            }
+            if ((LMIC.txrxFlags & TXRX_PORT) && LMIC.dataBeg>0
+                && LMIC.dataLen>=22 && LMIC.dataLen<=BleControl::MaxCommand
+                && size_t(LMIC.dataBeg)+LMIC.dataLen<=sizeof(LMIC.frame)
+                && LMIC.frame[LMIC.dataBeg-1]==BleControl::DownlinkPort) {
+                memcpy(pendingControl,LMIC.frame+LMIC.dataBeg,LMIC.dataLen);
+                pendingControlLength=LMIC.dataLen;
             }
             if (++sinceNickname >= 60) { sinceNickname = 0; nicknamePending = true; }
             scheduleSend();
@@ -241,6 +324,11 @@ void setup() {
     }
     WiFi.mode(WIFI_OFF);
     NimBLEDevice::init("");
+    loadCommands();
+    controlAdvertiser=NimBLEDevice::getAdvertising();
+    controlAdvertiser->setConnectableMode(BLE_GAP_CONN_MODE_NON);
+    controlAdvertiser->enableScanResponse(false);
+    controlAdvertiser->setMinInterval(100);controlAdvertiser->setMaxInterval(100);
     scanner = NimBLEDevice::getScan();
     scanner->setScanCallbacks(&scanCallbacks,true);
     scanner->setActiveScan(false);
@@ -272,6 +360,7 @@ void loop() {
         }
     }
     if (joined && !txActive && !scanner->isScanning()) scanner->start(0);
+    if (joined && !txActive) processControl();
     if (scheduled && int32_t(millis()-nextSendAt) >= 0) {
         scheduled = false;
         sendPacket(&sendJob);

@@ -17,7 +17,7 @@ import OSM from 'ol/source/OSM';
 import Static from 'ol/source/ImageStatic';
 import VectorSource from 'ol/source/Vector';
 import Projection from 'ol/proj/Projection';
-import { fromLonLat, toLonLat } from 'ol/proj';
+import { fromLonLat, toLonLat, transformExtent } from 'ol/proj';
 import { createEmpty, extend, getCenter, isEmpty, type Extent } from 'ol/extent';
 import OlPoint from 'ol/geom/Point';
 import OlPolygon from 'ol/geom/Polygon';
@@ -142,7 +142,17 @@ export default function PremisesMap(props: PremisesMapProps) {
     } else {
       base = new TileLayer({ source: new OSM() });
       const located = site.longitude != null && site.latitude != null;
-      olView = new View({ center: fromLonLat(located ? [site.longitude!, site.latitude!] : [10, 30]), zoom: located ? (site.zoom ?? 17) : 2, maxZoom: 21 });
+      olView = new View({
+        center: fromLonLat(located ? [site.longitude!, site.latitude!] : [10, 30]),
+        zoom: located ? (site.zoom ?? 17) : 2,
+        maxZoom: 21,
+        ...(site.mapBounds ? {
+          extent: transformExtent(site.mapBounds, 'EPSG:4326', 'EPSG:3857'),
+          minZoom: 16,
+          smoothExtentConstraint: false,
+          multiWorld: false,
+        } : {}),
+      });
     }
     const map = new OlMap({
       target: element.current,

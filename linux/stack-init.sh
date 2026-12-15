@@ -60,7 +60,9 @@ ensure_resource 'Pulse OAuth client' .sbms-pulse-initialized client_id_taken cre
     --secret "$PULSE_OAUTH_CLIENT_SECRET" \
     --redirect-uri "$PULSE_URL/oauth/callback" \
     --redirect-uri http://localhost:3000/oauth/callback \
+    --redirect-uri http://localhost:8000/oauth/callback \
     --logout-redirect-uri "$PULSE_URL" \
-    --logout-redirect-uri http://localhost:3000
+    --logout-redirect-uri http://localhost:3000 \
+    --logout-redirect-uri http://localhost:8000
 
 echo 'The Things Stack initialization is complete.'

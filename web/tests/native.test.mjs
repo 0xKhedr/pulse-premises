@@ -66,6 +66,31 @@ test('BLE relay frame authentication and decoding', () => {
   assert.throws(() => decodeBleSample(raw.toString('base64')), ApiError);
 });
 
+test('BLE localization-only frames authenticate calibration without inventing sensor readings', () => {
+  const raw = Buffer.alloc(27);
+  raw[0] = 0xb2;
+  Buffer.from('A1B2C3D4E5F6', 'hex').copy(raw, 1);
+  raw.writeUIntBE(4096, 7, 6);
+  raw.writeInt8(-59, 13);
+  raw.writeInt8(-65, 24);
+  const sign = () => createHmac('sha256', Buffer.from(process.env.BLE_RELAY_KEY, 'hex')).update(raw.subarray(0, 16)).digest().subarray(0, 8).copy(raw, 16);
+  sign();
+  const tracker = decodeBleSample(raw.toString('base64'));
+  assert.equal(tracker.tracker, true);
+  assert.equal(tracker.reference_rssi, -59);
+  assert.equal(tracker.sequence, 4096);
+  assert.equal(Object.hasOwn(tracker, 'temperature'), false);
+  assert.equal(Object.hasOwn(tracker, 'humidity'), false);
+  raw[14] = 1; sign();
+  assert.throws(() => decodeBleSample(raw.toString('base64')), ApiError);
+  raw[14] = 0; raw.writeInt8(-19, 13); sign();
+  assert.throws(() => decodeBleSample(raw.toString('base64')), ApiError);
+  raw.writeInt8(-59, 13); sign(); raw[16] ^= 1;
+  assert.throws(() => decodeBleSample(raw.toString('base64')), ApiError);
+  sign(); raw.writeUInt16BE(301, 25);
+  assert.throws(() => decodeBleSample(raw.toString('base64')), ApiError);
+});
+
 test('alarm rule evaluation covers numeric, range, boolean and text operators', () => {
   assert.equal(ruleMatches({ operator: '>', threshold_value: 30 }, 31), true);
   assert.equal(ruleMatches({ operator: '>', threshold_value: 30 }, 30), false);

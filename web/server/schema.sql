@@ -499,3 +499,22 @@ CREATE TABLE IF NOT EXISTS pulse.dashboard_settings (
   setting_value jsonb NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS dashboard_setting_key_index ON pulse.dashboard_settings (setting_key);
+
+-- Latest command per BLE child. Signed sensor acknowledgements confirm application;
+-- a confirmed LoRaWAN downlink only confirms reception by its intermediate bridge.
+CREATE TABLE IF NOT EXISTS pulse.ble_downlinks (
+  id uuid NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
+  created_at timestamp with time zone NOT NULL,
+  updated_at timestamp with time zone NOT NULL,
+  application_id character varying(36) NOT NULL,
+  device_id character varying(36) NOT NULL,
+  bridge_device_id character varying(36) NOT NULL,
+  sequence bigint NOT NULL,
+  kind character varying NOT NULL,
+  interval_seconds integer,
+  message character varying,
+  status character varying NOT NULL,
+  applied_at timestamp with time zone,
+  error character varying
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ble_downlink_device_index ON pulse.ble_downlinks (application_id,device_id);

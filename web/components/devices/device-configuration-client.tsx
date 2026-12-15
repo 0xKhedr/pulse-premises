@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { requestJson, tts } from '@/lib/api-client';
 import { useSite } from '@/components/layout/site-context';
 import { PageHeader } from '@/components/ui/resource';
+import BleDownlinkPanel from './ble-downlink-panel';
 
 // FPort 42: version 1, command 1, then uint32 big-endian interval in seconds.
 const SEND_RATE_PORT = 42;
@@ -31,6 +32,12 @@ function decodeSendRate(frmPayload?: string): number | null {
 }
 
 export default function DeviceConfigurationClient({
+  deviceId, label,
+}: { deviceId: string; label?: string | null }) {
+  return deviceId.startsWith('ble-') ? <BleDownlinkPanel deviceId={deviceId} initialKind="interval" /> : <LorawanConfigurationClient deviceId={deviceId} label={label} />;
+}
+
+function LorawanConfigurationClient({
   deviceId,
   label,
 }: {

@@ -8,7 +8,8 @@ export const metadata: Metadata = { title: 'Device | Smart Building' };
 
 export default async function DevicePage({ params }: { params: Promise<{ site_id: string; device_id: string }> }) {
   const { site_id, device_id } = await params;
-  const path = `/api/v3/applications/${encodeURIComponent(site_id)}/devices/${encodeURIComponent(device_id)}?field_mask=name`;
+  const component = device_id.startsWith('ble-') ? '/pulse' : '';
+  const path = `/api/v3${component}/applications/${encodeURIComponent(site_id)}/devices/${encodeURIComponent(device_id)}?field_mask=name`;
   const { user, value } = await readAsUser<{ name?: string }>(`/sites/${site_id}/devices/${device_id}`, path);
   return (
     <Workspace user={user} title={value.name || device_id} variant="frame" siteId={site_id}>

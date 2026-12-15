@@ -5,6 +5,7 @@
 
 namespace BleRelay {
 constexpr uint8_t Version = 0xB1;
+constexpr uint8_t TrackerVersion = 0xB2;
 constexpr uint8_t DataPort = 30;
 constexpr uint8_t HeartbeatPort = 32;
 constexpr size_t BodySize = 16;
@@ -30,9 +31,14 @@ inline void body(uint8_t* frame, const uint8_t* identity, uint64_t counter, int1
 }
 
 inline bool valid(const uint8_t* frame, size_t length) {
-    if (!frame || length != FrameSize || frame[0] != Version || frame[15] > 200) return false;
-    const int16_t temperature = int16_t((uint16_t(frame[13]) << 8) | frame[14]);
-    if (temperature < -800 || temperature > 1250) return false;
+    if (!frame || length != FrameSize) return false;
+    if (frame[0] == TrackerVersion) {
+        const int8_t referenceRssi = int8_t(frame[13]);
+        if (referenceRssi < -100 || referenceRssi > -20 || frame[14] || frame[15]) return false;
+    } else if (frame[0] == Version) {
+        const int16_t temperature = int16_t((uint16_t(frame[13]) << 8) | frame[14]);
+        if (temperature < -800 || temperature > 1250 || frame[15] > 200) return false;
+    } else return false;
     bool allZero = true, allFF = true;
     for (size_t i = 1; i < 7; ++i) { allZero &= frame[i] == 0; allFF &= frame[i] == 0xFF; }
     return !allZero && !allFF;

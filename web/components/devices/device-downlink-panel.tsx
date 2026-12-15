@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { requestJson, tts } from '@/lib/api-client';
 import { useSite } from '@/components/layout/site-context';
 import { listTtsDevices } from '@/components/premises/data';
+import BleDownlinkPanel from './ble-downlink-panel';
 
 type DownlinkTarget = {
   device_id: string;
@@ -37,7 +38,13 @@ function encodePayload(payload: string, encoding: 'text' | 'hex' | 'base64'): Ui
   }
 }
 
-export default function DeviceDownlinkPanel({ selectedDeviceId, focusTrigger, embedded = false }: DeviceDownlinkPanelProps) {
+export default function DeviceDownlinkPanel(props: DeviceDownlinkPanelProps) {
+  return props.selectedDeviceId?.startsWith('ble-')
+    ? <BleDownlinkPanel deviceId={props.selectedDeviceId} />
+    : <LorawanDownlinkPanel {...props} />;
+}
+
+function LorawanDownlinkPanel({ selectedDeviceId, focusTrigger, embedded = false }: DeviceDownlinkPanelProps) {
   const { siteId } = useSite();
   const sectionRef = useRef<HTMLElement | null>(null);
   const [targets, setTargets] = useState<DownlinkTarget[]>([]);
