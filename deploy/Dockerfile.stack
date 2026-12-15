@@ -5,7 +5,8 @@ USER root
 COPY --chmod=755 linux/stack-entrypoint.sh linux/stack-init.sh /setup/
 COPY linux/stack-journal.awk /setup/
 # Named volumes inherit ownership from the image on first use.
-RUN mkdir -p /srv/ttn-lorawan/public/blob /var/log/ttn \
+RUN sed -i 's/\r$//' /setup/stack-entrypoint.sh /setup/stack-init.sh /setup/stack-journal.awk \
+    && mkdir -p /srv/ttn-lorawan/public/blob /var/log/ttn \
     && chown 886:886 /srv/ttn-lorawan/public/blob /var/log/ttn \
     && chmod 755 /var/log/ttn
 

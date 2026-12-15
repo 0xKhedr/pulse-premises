@@ -25,3 +25,12 @@ deploy/stack/
 **/ble_network_key.h
 firmware/lilygo_provisioning_template/lilygo_provisioning_template.ino
 firmware/lilygo_dht11_debug/lilygo_dht11_debug.ino
+**/node_modules/
+**/.next/
+**/.npm-cache/
+web/data/
+web/uploads/
+web/*.tsbuildinfo
+**/.env
+**/.env.*
+!**/.env.example

@@ -6,7 +6,7 @@ if [ "${1:-}" = start ]; then
     # Capture JSON stderr via a FIFO while preserving direct stop signals to TTN.
     # The reader and heartbeat exit when the container stops. The journal is
     # outside the public blob directory and mounted read-only in SBMS.
-    if [ "${SBMS_GATEWAY_JOURNAL:-false}" = true ]; then
+    if [ "${SBMS_GATEWAY_JOURNAL:-false}" = true ] && [ -w /var/log/ttn ]; then
         umask 022
         journal_tmp="$(mktemp -d /tmp/ttn-log.XXXXXX)"
         fifo="$journal_tmp/stderr"

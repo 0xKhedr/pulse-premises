@@ -1,3 +1,3 @@
 @echo off
-cd /d "%~dp0.."
-venv\Scripts\python.exe tools\preview_dashboard.py %*
+cd /d "%~dp0..\web"
+call npm.cmd run preview -- %*

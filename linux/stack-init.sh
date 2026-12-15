@@ -55,4 +55,12 @@ ensure_resource 'Console OAuth client' .sbms-console-initialized client_id_taken
     --logout-redirect-uri "$TTN_LW_CONSOLE_UI_CANONICAL_URL" \
     --logout-redirect-uri /console
 
+ensure_resource 'Pulse OAuth client' .sbms-pulse-initialized client_id_taken create-oauth-client \
+    --id pulse --name Pulse --owner admin \
+    --secret "$PULSE_OAUTH_CLIENT_SECRET" \
+    --redirect-uri "$PULSE_URL/oauth/callback" \
+    --redirect-uri http://localhost:3000/oauth/callback \
+    --logout-redirect-uri "$PULSE_URL" \
+    --logout-redirect-uri http://localhost:3000
+
 echo 'The Things Stack initialization is complete.'

@@ -87,16 +87,17 @@ def prepare(host: str = "localhost", admin_email: str | None = None,
     template = (ROOT / ".env.example").read_text(encoding="utf-8")
     values = {
         "TTS_HOST": host,
-        "TTN_BASE_URL": f"http://{host}:1885",
-        "ADMIN_EMAIL": admin_email,
-        "ADMIN_PASSWORD": "admin",
+        "TTS_BOOTSTRAP_EMAIL": admin_email,
+        "TTS_URL": f"http://{host}:1885",
+        "PULSE_URL": f"http://{host}:8000",
         "TTS_POSTGRES_PASSWORD": "root",
         "AUTO_ENROLLMENT_ENABLED": "true",
         "TTS_CONSOLE_SECRET": "console",
         "TTS_COOKIE_BLOCK_KEY": secrets.token_hex(32),
         "TTS_COOKIE_HASH_KEY": secrets.token_hex(64),
         "TTS_CLUSTER_KEY": secrets.token_hex(16),
-        "TTN_WEBHOOK_SECRET": secrets.token_hex(32),
+        "PULSE_OAUTH_CLIENT_SECRET": secrets.token_hex(32),
+        "PULSE_WEBHOOK_SECRET": secrets.token_hex(32),
         "LORAWAN_APP_KEY": secrets.token_hex(16).upper(),
     }
     lines = []
@@ -129,9 +130,9 @@ def main() -> int:
     except (OSError, ValueError) as exc:
         parser.exit(1, f"ERROR: {exc}\n")
     print(f"Created {env_path} and {config_path}")
-    print("The SBMS administrator password is in .env (not printed).")
+    print("Sign in to the Pulse app with the TTS administrator account.")
     print("Next: docker compose up -d --build --wait (TTN initializes automatically).")
-    print("Then follow deploy/README.md to configure gateways and the webhook.")
+    print("Then start the app with linux/run.sh or windows/run.bat.")
     return 0
 
 

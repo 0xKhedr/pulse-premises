@@ -45,3 +45,12 @@ node_modules
 **/ble_network_key.h
 firmware/lilygo_ble_gateway/lorawan_credentials.h
 /client
+
+# Next.js web application
+web/.next/
+web/out/
+web/.npm-cache/
+web/*.tsbuildinfo
+web/data/
+web/uploads/
+deploy/state/
