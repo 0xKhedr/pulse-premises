@@ -38,6 +38,11 @@ function candidateMessage(row, devices) {
   const device = devices.get(row.device_id);
   return {
     ids: { device_id: row.device_id, dev_eui: row.dev_eui, join_eui: row.join_eui, application_ids: { application_id: row.application_id } },
+    device_id: row.device_id,
+    dev_eui: row.dev_eui,
+    join_eui: row.join_eui,
+    local_device_id: device ? row.device_id : null,
+    first_seen_at: row.created_at,
     created_at: row.created_at,
     updated_at: row.updated_at,
     status,
@@ -62,6 +67,7 @@ async function enrollmentStatus(applicationId) {
   const remaining = Math.max(0, Math.floor((state.expires - Date.now()) / 1000));
   const rows = await query('SELECT * FROM pulse.enrollment_candidates WHERE application_id=$1 ORDER BY last_seen_at DESC', [applicationId]);
   const devices = new Map((await query('SELECT device_id FROM pulse.end_devices WHERE application_id=$1', [applicationId])).map(row => [row.device_id, row]));
+  const candidates = rows.map(row => candidateMessage(row, devices));
   return {
     enabled: flag('AUTO_ENROLLMENT_ENABLED', true),
     open: remaining > 0,
@@ -72,7 +78,8 @@ async function enrollmentStatus(applicationId) {
     quota: integer('AUTO_ENROLLMENT_MAX_PER_WINDOW', 10),
     quota_used: state.discovered.length,
     listener_running: state.running,
-    enrollment_candidates: rows.map(row => candidateMessage(row, devices)),
+    candidates,
+    enrollment_candidates: candidates,
   };
 }
 
