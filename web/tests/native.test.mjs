@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createHmac } from 'node:crypto';
+import { runInNewContext } from 'node:vm';
 
 process.env.BLE_RELAY_KEY = '11'.repeat(32);
 
@@ -89,6 +90,56 @@ test('BLE localization-only frames authenticate calibration without inventing se
   assert.throws(() => decodeBleSample(raw.toString('base64')), ApiError);
   sign(); raw.writeUInt16BE(301, 25);
   assert.throws(() => decodeBleSample(raw.toString('base64')), ApiError);
+});
+
+test('BLE tilt firmware vector decodes signed degrees without environmental readings', () => {
+  const raw = Buffer.alloc(27);
+  Buffer.from('B3A1B2C3D4E5F600000000002A07BFD3', 'hex').copy(raw);
+  raw.writeInt8(-65, 24);
+  raw.writeUInt16BE(2, 25);
+  const sign = () => createHmac('sha256', Buffer.from(process.env.BLE_RELAY_KEY, 'hex')).update(raw.subarray(0, 16)).digest().subarray(0, 8).copy(raw, 16);
+  sign();
+  const sample = decodeBleSample(raw.toString('base64'));
+  assert.equal(sample.sensor_id, 'A1B2C3D4E5F6');
+  assert.equal(sample.sequence, 42);
+  assert.equal(sample.pitch, 12.3);
+  assert.equal(sample.roll, -4.5);
+  assert.equal(sample.tilt, true);
+  assert.equal(sample.tracker, false);
+  assert.equal(sample.rssi, -65);
+  assert.equal(sample.age_seconds, 2);
+  for (const key of ['temperature', 'humidity', 'reference_rssi']) assert.equal(Object.hasOwn(sample, key), false);
+  // Both inclusive degree limits, and each axis outside its valid range.
+  for (const [data, pitch, roll] of [['7088F8', 180, -180], ['8F8708', -180, 180], ['000000', 0, 0]]) {
+    Buffer.from(data, 'hex').copy(raw, 13); sign();
+    const decoded = decodeBleSample(raw.toString('base64'));
+    assert.equal(decoded.pitch, pitch); assert.equal(decoded.roll, roll);
+  }
+  for (const data of ['709000', '0008F7']) {
+    Buffer.from(data, 'hex').copy(raw, 13); sign();
+    assert.throws(() => decodeBleSample(raw.toString('base64')), ApiError);
+  }
+  Buffer.from('07BFD3', 'hex').copy(raw, 13); sign(); raw[16] ^= 1;
+  assert.throws(() => decodeBleSample(raw.toString('base64')), ApiError);
+  sign(); raw.writeUInt16BE(301, 25);
+  assert.throws(() => decodeBleSample(raw.toString('base64')), ApiError);
+});
+
+test('bridge formatter keeps solar temperatures separate from relayed tilt telemetry', async () => {
+  const source = await readFile(new URL('../../firmware/solar_device/main_node_ble/ttn_uplink_formatter.js', import.meta.url), 'utf8');
+  const context = {};
+  runInNewContext(source, context);
+  const decode = (fPort, bytes) => JSON.parse(JSON.stringify(context.decodeUplink({ fPort, bytes })));
+  assert.deepEqual(decode(1, [1, 0x67, 0x00, 0xeb, 2, 0x67, 0xff, 0xd3]), {
+    data: { temperature_1: 23.5, temperature_2: -4.5 },
+  });
+  assert.deepEqual(decode(1, [2, 0x67, 0x01, 0x90]), { data: { temperature_2: 40 } });
+  for (const version of [0xb1, 0xb2, 0xb3]) {
+    const bytes = Array(27).fill(0); bytes[0] = version;
+    assert.deepEqual(decode(30, bytes), { data: { bridge_frame: true } });
+  }
+  for (const bytes of [[], [1, 0x67, 0], [3, 0x67, 0, 0], [1, 0x68, 0, 0]]) assert.ok(decode(1, bytes).errors);
+  assert.deepEqual(decode(32, [0xb1]), { data: { bridge_heartbeat: true } });
 });
 
 test('alarm rule evaluation covers numeric, range, boolean and text operators', () => {

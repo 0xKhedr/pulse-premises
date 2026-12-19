@@ -50,13 +50,21 @@ async function ensureSensor(bridge, sensorId, tracker = false) {
 export function decodeBleSample(encoded) {
   check(typeof encoded === 'string' && /^[A-Za-z0-9+/]+={0,2}$/.test(encoded), 'Invalid BLE relay Base64');
   const raw = Buffer.from(encoded, 'base64');
-  check(raw.length === 27 && [0xb1, 0xb2].includes(raw[0]), 'Expected a 27-byte BLE environment or tracker relay frame');
+  check(raw.length === 27 && [0xb1, 0xb2, 0xb3].includes(raw[0]), 'Expected a 27-byte BLE environment, tracker or tilt relay frame');
   const expected = createHmac('sha256', relayKey()).update(raw.subarray(0, 16)).digest().subarray(0, 8);
   check(timingSafeEqual(expected, raw.subarray(16, 24)), 'BLE sample authentication failed');
   const tracker = raw[0] === 0xb2;
-  const sample = { sensor_id: raw.subarray(1, 7).toString('hex').toUpperCase(), sequence: raw.readUIntBE(7, 6), tracker, ...(tracker ? { reference_rssi: raw.readInt8(13) } : { temperature: raw.readInt16BE(13) / 10, humidity: raw[15] / 2 }), rssi: raw.readInt8(24), age_seconds: raw.readUInt16BE(25) };
+  const tilt = raw[0] === 0xb3;
+  const signedAngle = value => (value & 0x800 ? value - 4096 : value) / 10;
+  const reading = tracker ? { reference_rssi: raw.readInt8(13) }
+    : tilt ? { pitch: signedAngle((raw[13] << 4) | (raw[14] >> 4)), roll: signedAngle(((raw[14] & 0xf) << 8) | raw[15]) }
+      : { temperature: raw.readInt16BE(13) / 10, humidity: raw[15] / 2 };
+  const sample = { sensor_id: raw.subarray(1, 7).toString('hex').toUpperCase(), sequence: raw.readUIntBE(7, 6), tracker, ...(tilt ? { tilt: true } : {}), ...reading, rssi: raw.readInt8(24), age_seconds: raw.readUInt16BE(25) };
   check(!['000000000000', 'FFFFFFFFFFFF'].includes(sample.sensor_id), 'The BLE identity is invalid');
-  check(tracker ? sample.reference_rssi >= -100 && sample.reference_rssi <= -20 && raw[14] === 0 && raw[15] === 0 : sample.temperature >= -80 && sample.temperature <= 125 && sample.humidity <= 100, 'The BLE reading is invalid');
+  const validReading = tracker ? sample.reference_rssi >= -100 && sample.reference_rssi <= -20 && raw[14] === 0 && raw[15] === 0
+    : tilt ? Math.abs(sample.pitch) <= 180 && Math.abs(sample.roll) <= 180
+      : sample.temperature >= -80 && sample.temperature <= 125 && sample.humidity <= 100;
+  check(validReading, 'The BLE reading is invalid');
   check(sample.rssi >= -127 && sample.rssi <= 0 && sample.age_seconds <= 300, 'The BLE sample is too old or has an invalid signal strength');
   return sample;
 }
@@ -69,7 +77,10 @@ export async function routeBleSample(bridgeRow, encoded, receivedAt) {
     const sensor = await ensureSensor(bridge, sample.sensor_id, sample.tracker);
     check(!sample.tracker || sensor.role === 'ble_tracker', 'Enable indoor tracker mode for this BLE identity', 'failed_precondition', 'not_a_tracker');
     const baseTelemetry = {
-      ...(sample.tracker ? { reference_rssi: sample.reference_rssi } : {
+      ...(sample.tracker ? { reference_rssi: sample.reference_rssi } : sample.tilt ? {
+        pitch: sample.pitch,
+        roll: sample.roll,
+      } : {
         temperature_1: sample.temperature,
         relative_humidity_2: sample.humidity,
         temperature: sample.temperature,

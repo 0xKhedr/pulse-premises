@@ -9,7 +9,10 @@ from pathlib import Path
 from dotenv import dotenv_values, set_key
 
 ROOT = Path(__file__).resolve().parents[1]
-SKETCHES = ("ble_gateway", "temp_humid_ble_device", "xiao_nrf52840_tracker")
+SKETCHES = (
+    "ble_gateway", "temp_humid_ble_device", "xiao_nrf52840_tracker",
+    "solar_device/main_node_ble", "solar_device/tilt_angle_ble",
+)
 
 
 def generate(env_file: Path, firmware_root: Path) -> list[Path]:

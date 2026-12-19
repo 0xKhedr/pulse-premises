@@ -76,6 +76,7 @@ def main() -> int:
             "miscellaneous/lilygo_cayenne_lpp_node",
             "temp_humid_lorawan_device",
             "ble_gateway",
+            "solar_device/main_node_ble",
             "epaper_lorawan_device",
             "miscellaneous/lilygo_gps_lpp_node",
             "miscellaneous/lilygo_sr04_lpp_node",
