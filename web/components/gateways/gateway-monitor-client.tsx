@@ -3,8 +3,24 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { pulse, requestJson, tts } from '@/lib/api-client';
+import { Icon } from '@/components/layout/icons';
 import { useSite } from '@/components/layout/site-context';
 import type { TtsGateway } from '@/components/premises/data';
+import { PageHeader } from '@/components/ui/resource';
+import {
+  ActiveFilterTags,
+  ConditionCell,
+  ConnectionBanner,
+  EmptyState,
+  ErrorState,
+  FreshnessStamp,
+  InventoryPagination,
+  LoadingState,
+  ResourceIdentity,
+  SignalStrip,
+  evaluateResourceStatus,
+  type ActiveFilter,
+} from '@/components/ui/pulse-inventory';
 
 type TtsConnectionStats = {
   connected_at?: string;
@@ -97,6 +113,9 @@ function statusPillClass(status?: string | null): string {
 export default function GatewayMonitorClient() {
   const { sites } = useSite();
   const [selectedSiteId, setSelectedSiteId] = useState('');
+  const [gatewaySearch, setGatewaySearch] = useState('');
+  const [gatewayPage, setGatewayPage] = useState(1);
+  const [gatewayPageSize, setGatewayPageSize] = useState(25);
   const [gateways, setGateways] = useState<GatewayHealth[]>([]);
   const [gatewaysLoading, setGatewaysLoading] = useState(true);
   const [gatewaysError, setGatewaysError] = useState('');
@@ -341,82 +360,260 @@ export default function GatewayMonitorClient() {
     const base = c.active
       ? '● Connection monitoring is active — new attempts appear automatically.'
       : c.enabled
-        ? 'Connection monitoring is unavailable. Check that the updated TTN stack is running and sharing its journal.'
-        : 'Connection monitoring is not configured. The bundled Docker deployment enables it; external TTN servers require access to their gateway failure logs.';
+        ? 'Connection monitoring is waiting for events. Check that the TTN stack has PULSE_URL and PULSE_WEBHOOK_SECRET configured.'
+        : 'Connection monitoring is not configured. Set PULSE_WEBHOOK_SECRET in Pulse and the TTN stack to enable it.';
     return c.error ? `${base} ${c.error}` : base;
   }, [inbox, collectorError]);
 
   const isRetryLocked = Boolean(reviewItem?.gateway_id);
 
+  const visibleGateways = useMemo(() => {
+    const q = gatewaySearch.trim().toLowerCase();
+    if (!q) return gateways;
+    return gateways.filter(gw =>
+      [gw.name, gw.gateway_id, gw.protocol, gw.ip, gw.connection_status].some(val =>
+        String(val || '').toLowerCase().includes(q),
+      ),
+    );
+  }, [gateways, gatewaySearch]);
+
+  const pagedGateways = useMemo(() => {
+    const start = (gatewayPage - 1) * gatewayPageSize;
+    return visibleGateways.slice(start, start + gatewayPageSize);
+  }, [visibleGateways, gatewayPage, gatewayPageSize]);
+
+  const gatewayFilters = useMemo<ActiveFilter[]>(() => {
+    const list: ActiveFilter[] = [];
+    if (selectedSiteId) {
+      const siteLabel = sites.find(s => s.id === selectedSiteId)?.name || selectedSiteId;
+      list.push({ key: 'site', label: `Site: ${siteLabel}`, onRemove: () => setSelectedSiteId('') });
+    }
+    return list;
+  }, [selectedSiteId, sites]);
+
   return (
     <>
-      <section className="header">
-        <h1>Gateways</h1>
-        <p>Live TTN gateway health, uplinks, downlinks, protocol, IP, and last-seen status.</p>
+      <PageHeader
+        title="Gateways"
+        count={gatewaysLoading ? null : gateways.length}
+        description="Live TTN physical gateway connectivity, traffic counters, protocol, IP and approval requests."
+        actions={
+          <>
+            <button type="button" className="btn secondary" onClick={() => void loadGateways(selectedSiteId)}>
+              <Icon name="refresh" />
+              Refresh health
+            </button>
+            <Link className="btn primary" href="/premises">
+              <Icon name="pin" />
+              Gateway placement
+            </Link>
+          </>
+        }
+      />
+
+      {/* Physical Gateways Inventory (Pulse Inventory DataTable + 1b Condition first) */}
+      <section className="pi-inventory" style={{ marginBottom: 24 }}>
+        <div className="pi-inventory-header">
+          <div>
+            <h2>Physical gateways</h2>
+            <p>
+              {gatewayStats.online} online · {gatewayStats.offline} offline · {gatewayStats.total} total
+            </p>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <label htmlFor="siteSelect" className="muted" style={{ fontSize: 12 }}>
+              Site
+            </label>
+            <select
+              id="siteSelect"
+              value={selectedSiteId}
+              onChange={e => {
+                setSelectedSiteId(e.target.value);
+                setGatewayPage(1);
+              }}
+            >
+              <option value="">All sites</option>
+              {sites.map(site => (
+                <option key={site.id} value={String(site.id)}>
+                  {site.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="pi-toolbar-bar">
+          <div className="pi-toolbar-search">
+            <Icon name="search" size={16} className="pi-tone-muted" />
+            <input
+              type="search"
+              placeholder="Search by gateway name, ID, protocol or IP"
+              aria-label="Search gateways"
+              value={gatewaySearch}
+              onChange={e => {
+                setGatewaySearch(e.target.value);
+                setGatewayPage(1);
+              }}
+            />
+          </div>
+          <div className="pi-toolbar-actions">
+            <button
+              type="button"
+              className="pi-toolbar-icon-btn"
+              aria-label="Refresh gateways"
+              title="Refresh"
+              onClick={() => void loadGateways(selectedSiteId)}
+            >
+              <Icon name="refresh" size={16} />
+            </button>
+          </div>
+        </div>
+
+        <ActiveFilterTags filters={gatewayFilters} />
+
+        {gatewaysLoading ? (
+          <div style={{ padding: 16 }}>
+            <LoadingState label="Loading gateways" lines={4} />
+          </div>
+        ) : gatewaysError ? (
+          <div style={{ padding: 16 }}>
+            <ErrorState
+              title="Couldn't load gateways"
+              description={`${gatewaysError}. The Things Stack didn't respond. Nothing was changed.`}
+              onRetry={() => void loadGateways(selectedSiteId)}
+            />
+          </div>
+        ) : visibleGateways.length === 0 ? (
+          <div style={{ padding: 16 }}>
+            <EmptyState
+              icon="gateway"
+              title={gateways.length ? 'No gateways match this search' : 'No gateways found for this site'}
+              description={
+                gateways.length
+                  ? 'Clear the search query or switch site filter to see all registered gateways.'
+                  : 'Register a gateway in The Things Stack or accept an incoming connection request below.'
+              }
+            />
+          </div>
+        ) : (
+          <>
+            <div className="table-wrap" style={{ border: 0, borderTop: '1px solid var(--border)' }}>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Gateway</th>
+                    <th>Condition</th>
+                    <th style={{ width: 112 }}>Signals</th>
+                    <th>Protocol &amp; IP</th>
+                    <th className="num">Uplinks / Downlinks</th>
+                    <th>Last seen</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pagedGateways.map(gw => {
+                    const status = evaluateResourceStatus({
+                      connectionState: gw.connection_status,
+                      lastSeenAt: gw.last_seen,
+                      operatingLabel: gw.connection_status === 'online' ? 'Connected' : null,
+                      alarmActive: Boolean(gw.error_message),
+                      alarmMessage: gw.error_message,
+                    });
+                    return (
+                      <tr key={gw.gateway_id}>
+                        <td>
+                          <ResourceIdentity
+                            name={gw.name || gw.gateway_id}
+                            technology="gateway"
+                            identifier={gw.gateway_id}
+                          />
+                        </td>
+                        <td>
+                          <ConditionCell status={status} />
+                        </td>
+                        <td>
+                          <SignalStrip signals={status.signals} />
+                        </td>
+                        <td>
+                          <div>{gw.protocol || '—'}</div>
+                          <span className="pi-identity-code">{gw.ip || 'No IP reported'}</span>
+                        </td>
+                        <td className="num">
+                          {(gw.uplink_count ?? 0).toLocaleString()} / {(gw.downlink_count ?? 0).toLocaleString()}
+                        </td>
+                        <td>
+                          <FreshnessStamp
+                            freshness={status.freshness}
+                            lastSeenAt={gw.last_seen}
+                            reason="No gateway status received"
+                          />
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <InventoryPagination
+              total={visibleGateways.length}
+              page={gatewayPage}
+              pageSize={gatewayPageSize}
+              onPageChange={setGatewayPage}
+              onPageSizeChange={setGatewayPageSize}
+              noun="gateways"
+            />
+          </>
+        )}
       </section>
 
-      <div className="toolbar" style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', marginBottom: 20 }}>
-        <label htmlFor="siteSelect">Select Site:</label>
-        <select
-          id="siteSelect"
-          value={selectedSiteId}
-          onChange={e => setSelectedSiteId(e.target.value)}
-        >
-          <option value="">All Sites</option>
-          {sites.map(site => (
-            <option key={site.id} value={String(site.id)}>
-              {site.name}
-            </option>
-          ))}
-        </select>
-
-        <button type="button" className="btn secondary" onClick={() => void loadGateways(selectedSiteId)}>
-          Refresh health
-        </button>
-
-        <Link className="btn secondary" href="/premises">
-          Gateway placement
-        </Link>
-
-        <span style={{ marginLeft: 'auto', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <span className="status-pill">Total: {gatewayStats.total}</span>
-          <span className="status-pill online">Online: {gatewayStats.online}</span>
-          <span className="status-pill offline">Offline: {gatewayStats.offline}</span>
-        </span>
-      </div>
-
       {/* Gateway Connection Requests / Approvals */}
-      <section className="card" aria-labelledby="approvalTitle" style={{ marginBottom: 24 }}>
-        <div className="card-header-line" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+      <section className="pi-inventory" aria-labelledby="approvalTitle" style={{ marginBottom: 24 }}>
+        <div className="pi-inventory-header">
           <div>
             <h2 id="approvalTitle" style={{ margin: 0 }}>
               Gateway connection requests{' '}
-              <span id="approvalCount" style={{ fontWeight: 500, fontSize: '0.9rem', color: 'var(--muted)' }}>
+              <span id="approvalCount" style={{ fontWeight: 400, fontSize: 12, color: 'var(--text2)' }}>
                 {inbox ? `(${pendingCount} to review)` : ''}
               </span>
             </h2>
-            <p className="muted" style={{ margin: '4px 0 0' }}>
+            <p>
               Review gateways refused by TTN. Requests stay blocked until you accept and register them.
             </p>
           </div>
           <button type="button" className="btn secondary" disabled={busy} onClick={() => void loadApprovals()}>
+            <Icon name="refresh" />
             Refresh requests
           </button>
         </div>
 
-        <p role="status" style={{ margin: '12px 0 4px', fontSize: '0.9rem' }}>
-          {collectorStatusText}
-        </p>
-        <p className="muted" style={{ fontSize: '0.85rem', margin: '8px 0 12px' }}>
-          Requests cover all sites. UDP gateway EUIs are self-reported; verify the hardware before accepting. Rejection keeps an unregistered gateway blocked and records repeat attempts.
-        </p>
+        <div style={{ padding: '0 16px' }}>
+          <ConnectionBanner
+            tone={collectorError ? 'err' : inbox?.collector.active ? 'ok' : 'info'}
+            title={inbox?.collector.active ? 'Connection monitoring active.' : 'Connection monitoring.'}
+          >
+            {collectorStatusText}
+          </ConnectionBanner>
+          {approvalMessage && (
+            <ConnectionBanner
+              tone={approvalError ? 'err' : 'ok'}
+              onDismiss={() => setApprovalMessage('')}
+            >
+              {approvalMessage}
+            </ConnectionBanner>
+          )}
+          <p className="muted" style={{ fontSize: 12, margin: '0 0 12px' }}>
+            Requests cover all sites. UDP gateway EUIs are self-reported; verify the hardware before accepting. Rejection keeps an unregistered gateway blocked and records repeat attempts.
+          </p>
+        </div>
 
-        <div className="toolbar" style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginBottom: 12 }}>
-          <label htmlFor="approvalFilter">Show requests</label>
+        <div className="pi-toolbar-bar" style={{ padding: '0 16px', alignItems: 'center', gap: 12 }}>
+          <label htmlFor="approvalFilter" style={{ fontSize: 13, color: 'var(--text2)' }}>
+            Show requests
+          </label>
           <select
             id="approvalFilter"
             value={approvalFilter}
             onChange={e => setApprovalFilter(e.target.value as 'pending' | 'rejected' | 'accepted' | 'all')}
+            style={{ height: 32, minHeight: 32 }}
           >
             <option value="pending">Needs review</option>
             <option value="rejected">Rejected</option>
@@ -425,42 +622,26 @@ export default function GatewayMonitorClient() {
           </select>
         </div>
 
-        {approvalMessage && (
-          <p
-            role="status"
-            aria-live="polite"
-            style={{
-              margin: '0 0 12px',
-              fontSize: '0.9rem',
-              color: approvalError ? 'var(--red-text)' : 'var(--green-text)',
-            }}
-          >
-            {approvalMessage}
-          </p>
-        )}
-
-        <div className="table-wrap" style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
+        <div className="table-wrap" style={{ border: 0, borderTop: '1px solid var(--border)' }}>
+          <table>
             <thead>
               <tr>
-                <th style={{ padding: '10px 12px', borderBottom: '1px solid var(--line)' }}>Gateway identity</th>
-                <th style={{ padding: '10px 12px', borderBottom: '1px solid var(--line)' }}>Connection</th>
-                <th style={{ padding: '10px 12px', borderBottom: '1px solid var(--line)' }}>Attempts</th>
-                <th style={{ padding: '10px 12px', borderBottom: '1px solid var(--line)' }}>Last seen</th>
-                <th style={{ padding: '10px 12px', borderBottom: '1px solid var(--line)' }}>Status / decision</th>
-                <th style={{ padding: '10px 12px', borderBottom: '1px solid var(--line)' }}>Actions</th>
+                <th>Gateway identity</th>
+                <th>Connection</th>
+                <th>Attempts</th>
+                <th>Last seen</th>
+                <th>Status / decision</th>
+                <th>Actions</th>
               </tr>
             </thead>
             <tbody>
               {!inbox ? (
-                <tr>
-                  <td colSpan={6} style={{ padding: 14 }}>
-                    Loading connection requests…
-                  </td>
+                <tr className="empty-row">
+                  <td colSpan={6}>Loading connection requests…</td>
                 </tr>
               ) : filteredCandidates.length === 0 ? (
-                <tr>
-                  <td colSpan={6} style={{ padding: 14 }}>
+                <tr className="empty-row">
+                  <td colSpan={6}>
                     {inbox.collector.active
                       ? 'No matching gateway connection requests.'
                       : 'No matching requests recorded. Monitoring is currently unavailable.'}
@@ -474,36 +655,34 @@ export default function GatewayMonitorClient() {
 
                   return (
                     <tr key={item.id}>
-                      <td style={{ padding: '10px 12px', borderBottom: '1px solid var(--line)', verticalAlign: 'top' }}>
+                      <td>
                         <code>{item.eui || item.observed_gateway_id || '—'}</code>
-                        <small style={{ display: 'block', color: 'var(--muted)' }}>
-                          {item.gateway_id || item.observed_gateway_id || 'Not registered by SBMS'}
+                        <small style={{ display: 'block', color: 'var(--text2)' }}>
+                          {item.gateway_id || item.observed_gateway_id || 'Not registered yet'}
                         </small>
                         {item.reason && (
-                          <small style={{ display: 'block', color: 'var(--muted)' }}>{item.reason}</small>
+                          <small style={{ display: 'block', color: 'var(--text2)' }}>{item.reason}</small>
                         )}
                       </td>
-                      <td style={{ padding: '10px 12px', borderBottom: '1px solid var(--line)', verticalAlign: 'top' }}>
+                      <td>
                         <div>{item.protocol === 'udp' ? 'Semtech UDP' : 'Basics Station'}</div>
-                        <small style={{ display: 'block', color: 'var(--muted)' }}>
+                        <small style={{ display: 'block', color: 'var(--text2)' }}>
                           {item.source_ip || 'Source IP not exposed by TTN'}
                         </small>
                       </td>
-                      <td style={{ padding: '10px 12px', borderBottom: '1px solid var(--line)', verticalAlign: 'top' }}>
+                      <td>
                         <div>{Number(item.seen_count ?? 0)}</div>
-                        <small style={{ display: 'block', color: 'var(--muted)' }}>
+                        <small style={{ display: 'block', color: 'var(--text2)' }}>
                           First: {formatWhen(item.first_seen_at)}
                         </small>
                       </td>
-                      <td style={{ padding: '10px 12px', borderBottom: '1px solid var(--line)', verticalAlign: 'top' }}>
-                        {formatWhen(item.last_seen_at)}
-                      </td>
-                      <td style={{ padding: '10px 12px', borderBottom: '1px solid var(--line)', verticalAlign: 'top' }}>
+                      <td>{formatWhen(item.last_seen_at)}</td>
+                      <td>
                         <span className={statusPillClass(item.status)}>
                           {APPROVAL_LABELS[item.status] || item.status}
                         </span>
                         {item.decided_by && (
-                          <small style={{ display: 'block', color: 'var(--muted)', marginTop: 4 }}>
+                          <small style={{ display: 'block', color: 'var(--text2)', marginTop: 4 }}>
                             {item.decided_by}
                             <br />
                             {formatWhen(item.decided_at)}
@@ -515,12 +694,12 @@ export default function GatewayMonitorClient() {
                           </small>
                         )}
                       </td>
-                      <td style={{ padding: '10px 12px', borderBottom: '1px solid var(--line)', verticalAlign: 'top' }}>
+                      <td>
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                           {canAccept && item.eui && (
                             <button
                               type="button"
-                              className="btn"
+                              className="btn primary small"
                               disabled={busy}
                               onClick={() => openReviewDialog(item)}
                             >
@@ -530,7 +709,7 @@ export default function GatewayMonitorClient() {
                           {canReject && (
                             <button
                               type="button"
-                              className="btn secondary"
+                              className="btn secondary small"
                               disabled={busy}
                               onClick={() => void handleReject(item)}
                             >
@@ -540,7 +719,7 @@ export default function GatewayMonitorClient() {
                           {canKey && (
                             <button
                               type="button"
-                              className="btn secondary"
+                              className="btn secondary small"
                               disabled={busy}
                               onClick={() => void handleCreateKey(item)}
                             >
@@ -549,12 +728,12 @@ export default function GatewayMonitorClient() {
                           )}
                         </div>
                         {!item.eui && canAccept && (
-                          <small style={{ display: 'block', color: 'var(--muted)', marginTop: 4 }}>
+                          <small style={{ display: 'block', color: 'var(--text2)', marginTop: 4 }}>
                             No EUI available. Register manually in TTN.
                           </small>
                         )}
                         {item.status === 'registering' && (
-                          <small style={{ display: 'block', color: 'var(--muted)', marginTop: 4 }}>
+                          <small style={{ display: 'block', color: 'var(--text2)', marginTop: 4 }}>
                             Waiting for TTN confirmation.
                           </small>
                         )}
@@ -567,84 +746,6 @@ export default function GatewayMonitorClient() {
           </table>
         </div>
       </section>
-
-      {/* Gateway Health Cards */}
-      {gatewaysLoading ? (
-        <div className="loading">Loading gateways…</div>
-      ) : gatewaysError ? (
-        <div className="card" role="alert" style={{ color: 'var(--red-text)' }}>
-          Error loading gateway health: {gatewaysError}
-        </div>
-      ) : gateways.length === 0 ? (
-        <div className="empty-state card">No gateways found for this site.</div>
-      ) : (
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
-            gap: 18,
-          }}
-        >
-          {gateways.map(gw => {
-            const status = (gw.connection_status || 'unknown').toLowerCase();
-            return (
-              <article key={gw.gateway_id} className="card">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 14 }}>
-                  <h3 className="gateway-name" style={{ margin: 0, fontSize: '1.15rem' }}>
-                    {gw.name || gw.gateway_id}
-                  </h3>
-                  <span className={statusPillClass(status)}>{status.toUpperCase()}</span>
-                </div>
-
-                <div style={{ display: 'grid', gap: 8 }}>
-                  <div className="row" style={{ display: 'flex', justifyContent: 'space-between', gap: 16, borderBottom: '1px solid var(--line)', paddingBottom: 6 }}>
-                    <span className="label">Gateway ID</span>
-                    <span className="value" style={{ textAlign: 'right', wordBreak: 'break-word' }}>{gw.gateway_id}</span>
-                  </div>
-                  <div className="row" style={{ display: 'flex', justifyContent: 'space-between', gap: 16, borderBottom: '1px solid var(--line)', paddingBottom: 6 }}>
-                    <span className="label">Protocol</span>
-                    <span className="value">{gw.protocol || '--'}</span>
-                  </div>
-                  <div className="row" style={{ display: 'flex', justifyContent: 'space-between', gap: 16, borderBottom: '1px solid var(--line)', paddingBottom: 6 }}>
-                    <span className="label">IP Address</span>
-                    <span className="value">{gw.ip || '--'}</span>
-                  </div>
-                  <div className="row" style={{ display: 'flex', justifyContent: 'space-between', gap: 16, borderBottom: '1px solid var(--line)', paddingBottom: 6 }}>
-                    <span className="label">Uplink Count</span>
-                    <span className="value">{gw.uplink_count ?? 0}</span>
-                  </div>
-                  <div className="row" style={{ display: 'flex', justifyContent: 'space-between', gap: 16, borderBottom: '1px solid var(--line)', paddingBottom: 6 }}>
-                    <span className="label">Downlink Count</span>
-                    <span className="value">{gw.downlink_count ?? 0}</span>
-                  </div>
-                  <div className="row" style={{ display: 'flex', justifyContent: 'space-between', gap: 16, borderBottom: '1px solid var(--line)', paddingBottom: 6 }}>
-                    <span className="label">Last Seen</span>
-                    <span className="value">{gw.last_seen || '--'}</span>
-                  </div>
-                  <div className="row" style={{ display: 'flex', justifyContent: 'space-between', gap: 16, borderBottom: '1px solid var(--line)', paddingBottom: 6 }}>
-                    <span className="label">Last Status</span>
-                    <span className="value">{gw.last_status_received_at || '--'}</span>
-                  </div>
-                  <div className="row" style={{ display: 'flex', justifyContent: 'space-between', gap: 16, borderBottom: '1px solid var(--line)', paddingBottom: 6 }}>
-                    <span className="label">Last Uplink</span>
-                    <span className="value">{gw.last_uplink_received_at || '--'}</span>
-                  </div>
-                  <div className="row" style={{ display: 'flex', justifyContent: 'space-between', gap: 16, borderBottom: '1px solid var(--line)', paddingBottom: 6 }}>
-                    <span className="label">Last Downlink</span>
-                    <span className="value">{gw.last_downlink_received_at || '--'}</span>
-                  </div>
-                  {gw.error_message && (
-                    <div className="row" style={{ display: 'flex', justifyContent: 'space-between', gap: 16, paddingBottom: 6 }}>
-                      <span className="label">Error</span>
-                      <span className="value" style={{ color: 'var(--red-text)', textAlign: 'right' }}>{gw.error_message}</span>
-                    </div>
-                  )}
-                </div>
-              </article>
-            );
-          })}
-        </div>
-      )}
 
       {/* Accept & Register Gateway Modal */}
       {reviewItem && (
@@ -727,14 +828,14 @@ export default function GatewayMonitorClient() {
                 Require authenticated connection
               </label>
 
-              <p className="muted" style={{ fontSize: '0.85rem', margin: 0 }}>
+              <p className="muted" style={{ fontSize: 12, margin: 0 }}>
                 {reviewItem.protocol === 'udp'
                   ? 'UDP has no authentication. Requiring authentication means you must switch the gateway to Basics Station and configure a connection key before it can connect.'
                   : 'After acceptance, create a connection key here and configure it on your gateway. TTN will continue to refuse connections without valid credentials.'}
               </p>
 
               {formError && (
-                <p role="alert" style={{ color: 'var(--red-text)', margin: 0, fontSize: '0.9rem' }}>
+                <p role="alert" style={{ color: 'var(--red-text)', margin: 0, fontSize: 12 }}>
                   {formError}
                 </p>
               )}
@@ -771,7 +872,7 @@ export default function GatewayMonitorClient() {
           <div className="modal-card" style={{ maxWidth: 500, width: '92vw' }}>
             <h2 id="gatewayKeyTitle" style={{ marginTop: 0 }}>Gateway connection key</h2>
             <p style={{ margin: '0 0 8px', fontWeight: 600 }}>{keyModal.gatewayId}</p>
-            <p className="muted" style={{ margin: '0 0 12px', fontSize: '0.9rem' }}>
+            <p className="muted" style={{ margin: '0 0 12px', fontSize: 12 }}>
               Copy this key into your gateway’s Basics Station LNS authentication settings. It is shown once here. Manage or revoke keys in the TTN Console.
             </p>
             <textarea
@@ -791,7 +892,7 @@ export default function GatewayMonitorClient() {
               </button>
             </div>
             {keyCopyMessage && (
-              <p role="status" style={{ margin: '10px 0 0', fontSize: '0.875rem', color: 'var(--green-text)' }}>
+              <p role="status" style={{ margin: '10px 0 0', fontSize: 12, color: 'var(--green-text)' }}>
                 {keyCopyMessage}
               </p>
             )}

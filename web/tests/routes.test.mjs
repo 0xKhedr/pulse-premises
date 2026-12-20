@@ -14,14 +14,10 @@ const expectedAppPages = [
   'app/admin/audit-log/page.tsx',
   'app/admin/ble-bridges/page.tsx',
   'app/admin/provision-options/page.tsx',
-  'app/alarm-settings-page/page.tsx',
   'app/dashboards/page.tsx',
   'app/device-capabilities-manager/page.tsx',
-  'app/firmware-module-manager/page.tsx',
   'app/gateway-monitor/page.tsx',
-  'app/monitor/page.tsx',
   'app/premises/page.tsx',
-  'app/sensor-catalog-manager/page.tsx',
   'app/sensor-profile-editor/page.tsx',
   'app/sensor-profile-editor/advanced/page.tsx',
   'app/sensor-profile-manager/page.tsx',
@@ -44,6 +40,7 @@ const retiredAppPages = [
   'admin/client-access',
   'admin/gateway-placement',
   'admin/setup',
+  'alarm-settings-page',
   'building-overview',
   'floor-editor',
   'floor-live-view',
@@ -53,6 +50,9 @@ const retiredAppPages = [
   'assets',
   'buildings',
   'devices',
+  'firmware-module-manager',
+  'monitor',
+  'sensor-catalog-manager',
 ];
 
 test('retired placement, client, room and legacy top-level pages are gone', () => {

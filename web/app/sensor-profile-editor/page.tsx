@@ -4,7 +4,7 @@ import Workspace from '@/components/layout/workspace';
 import SensorProfileEditorClient from '@/components/profiles/sensor-profile-editor-client';
 
 export const dynamic = 'force-dynamic';
-export const metadata: Metadata = { title: 'Sensor profile editor | Smart Building' };
+export const metadata: Metadata = { title: 'Sensor profile editor | Pulse Premises' };
 
 export default async function SensorProfileEditorPage({
   searchParams,

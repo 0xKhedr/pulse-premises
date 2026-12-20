@@ -36,7 +36,7 @@ def generate(env_file: Path, firmware_root: Path) -> list[Path]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--env-file", type=Path, default=ROOT / ".env")
+    parser.add_argument("--env-file", type=Path, default=ROOT / "web" / ".env.local")
     args = parser.parse_args()
     try:
         targets = generate(args.env_file, ROOT / "firmware")
@@ -45,7 +45,7 @@ def main() -> None:
     print("BLE key stored in environment file; existing keys are preserved (value hidden).")
     for target in targets:
         print(f"Generated {target}")
-    print("Use the same BLE_RELAY_KEY in the platform server's .env, then restart SBMS.")
+    print("Use the same BLE_RELAY_KEY in the platform server's web/.env.local, then restart SBMS.")
 
 
 if __name__ == "__main__":

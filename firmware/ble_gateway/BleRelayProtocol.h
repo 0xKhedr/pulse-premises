@@ -6,6 +6,7 @@
 namespace BleRelay {
 constexpr uint8_t Version = 0xB1;
 constexpr uint8_t TrackerVersion = 0xB2;
+constexpr uint8_t TiltVersion = 0xB3;
 constexpr uint8_t DataPort = 30;
 constexpr uint8_t HeartbeatPort = 32;
 constexpr size_t BodySize = 16;
@@ -30,9 +31,34 @@ inline void body(uint8_t* frame, const uint8_t* identity, uint64_t counter, int1
     frame[15] = humidity;
 }
 
+// Two signed 12-bit angles (tenths of a degree) fit the existing 3-byte data
+// area, preserving the 16-byte authenticated body and 31-byte advertisement.
+inline int16_t signedAngle(uint16_t value) {
+    return value & 0x800 ? int16_t(value) - 4096 : int16_t(value);
+}
+inline int16_t pitch(const uint8_t* frame) {
+    return signedAngle((uint16_t(frame[13]) << 4) | (frame[14] >> 4));
+}
+inline int16_t roll(const uint8_t* frame) {
+    return signedAngle((uint16_t(frame[14] & 0x0F) << 8) | frame[15]);
+}
+inline void tiltBody(uint8_t* frame, const uint8_t* identity, uint64_t counter,
+                     int16_t pitch10, int16_t roll10) {
+    body(frame, identity, counter, 0, 0);
+    frame[0] = TiltVersion;
+    const uint16_t p = uint16_t(pitch10) & 0xFFF;
+    const uint16_t r = uint16_t(roll10) & 0xFFF;
+    frame[13] = p >> 4;
+    frame[14] = (p << 4) | (r >> 8);
+    frame[15] = r & 0xFF;
+}
+
 inline bool valid(const uint8_t* frame, size_t length) {
     if (!frame || length != FrameSize) return false;
-    if (frame[0] == TrackerVersion) {
+    if (frame[0] == TiltVersion) {
+        if (pitch(frame) < -1800 || pitch(frame) > 1800
+            || roll(frame) < -1800 || roll(frame) > 1800) return false;
+    } else if (frame[0] == TrackerVersion) {
         const int8_t referenceRssi = int8_t(frame[13]);
         if (referenceRssi < -100 || referenceRssi > -20 || frame[14] || frame[15]) return false;
     } else if (frame[0] == Version) {

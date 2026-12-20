@@ -4,6 +4,13 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { requestJson, tts } from '@/lib/api-client';
 import { useSite } from '@/components/layout/site-context';
 import { listTtsDevices } from '@/components/premises/data';
+import {
+  CommandInlineCard,
+  CommandLifecycleTimeline,
+  CommandLogTable,
+  useCommandTracking,
+} from '@/components/ui/command-tracking';
+import { ConnectionBanner } from '@/components/ui/pulse-inventory';
 import BleDownlinkPanel from './ble-downlink-panel';
 
 type DownlinkTarget = {
@@ -13,6 +20,8 @@ type DownlinkTarget = {
 
 export type DeviceDownlinkPanelProps = {
   selectedDeviceId?: string;
+  /** Optional list of devices for bulk command sending (only LoRaWAN targets are sent; unsupported are listed). */
+  bulkDevices?: Array<{ device_id: string; label?: string | null; transport?: string | null }>;
   focusTrigger?: number;
   /** Rendered inside a modal: no card frame or heading. */
   embedded?: boolean;
@@ -39,13 +48,15 @@ function encodePayload(payload: string, encoding: 'text' | 'hex' | 'base64'): Ui
 }
 
 export default function DeviceDownlinkPanel(props: DeviceDownlinkPanelProps) {
-  return props.selectedDeviceId?.startsWith('ble-')
-    ? <BleDownlinkPanel deviceId={props.selectedDeviceId} />
-    : <LorawanDownlinkPanel {...props} />;
+  if (!props.bulkDevices?.length && props.selectedDeviceId?.startsWith('ble-')) {
+    return <BleDownlinkPanel deviceId={props.selectedDeviceId} />;
+  }
+  return <LorawanDownlinkPanel {...props} />;
 }
 
-function LorawanDownlinkPanel({ selectedDeviceId, focusTrigger, embedded = false }: DeviceDownlinkPanelProps) {
-  const { siteId } = useSite();
+function LorawanDownlinkPanel({ selectedDeviceId, bulkDevices, focusTrigger, embedded = false }: DeviceDownlinkPanelProps) {
+  const { siteId, user } = useSite();
+  const { recordCommand, cancelCommand, latestForDevice, commandsForSite } = useCommandTracking();
   const sectionRef = useRef<HTMLElement | null>(null);
   const [targets, setTargets] = useState<DownlinkTarget[]>([]);
   const [targetId, setTargetId] = useState(selectedDeviceId || '');
@@ -57,9 +68,19 @@ function LorawanDownlinkPanel({ selectedDeviceId, focusTrigger, embedded = false
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
   const [message, setMessage] = useState(
-    'Choose a device that has joined the network. Messages are appended to its existing queue.',
+    'Choose a device that has joined the network. Acceptance by TTS queues the downlink but does not confirm execution.',
   );
   const [isError, setIsError] = useState(false);
+
+  const isBulk = Boolean(bulkDevices && bulkDevices.length > 0);
+  const bulkSupported = useMemo(
+    () => (bulkDevices ?? []).filter(d => (d.transport || 'lorawan').toLowerCase() !== 'ble' && !d.device_id.startsWith('ble-')),
+    [bulkDevices],
+  );
+  const bulkUnsupported = useMemo(
+    () => (bulkDevices ?? []).filter(d => (d.transport || '').toLowerCase() === 'ble' || d.device_id.startsWith('ble-')),
+    [bulkDevices],
+  );
 
   const loadTargets = useCallback(async (preferred?: string) => {
     if (!siteId) {
@@ -122,11 +143,17 @@ function LorawanDownlinkPanel({ selectedDeviceId, focusTrigger, embedded = false
   const canSend =
     !sending &&
     !loading &&
-    Boolean(targetId) &&
+    (isBulk ? bulkSupported.length > 0 : Boolean(targetId)) &&
     preview.valid &&
     Number.isInteger(parsedPort) &&
     parsedPort >= 1 &&
     parsedPort <= 223;
+
+  const activeCommand = targetId ? latestForDevice(targetId) : null;
+  const deviceLog = useMemo(
+    () => commandsForSite(siteId).filter(cmd => !targetId || isBulk || cmd.deviceId === targetId).slice(0, 8),
+    [commandsForSite, siteId, targetId, isBulk],
+  );
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -134,26 +161,91 @@ function LorawanDownlinkPanel({ selectedDeviceId, focusTrigger, embedded = false
     setSending(true);
     setIsError(false);
     setMessage('Queueing downlink in TTS…');
+    const actor = user?.name || 'Operator';
+    const recipients = isBulk
+      ? bulkSupported.map(d => ({ device_id: d.device_id, label: d.label || d.device_id }))
+      : [
+          {
+            device_id: targetId,
+            label: targets.find(t => t.device_id === targetId)?.label || targetId,
+          },
+        ];
+
     try {
       const raw = encodePayload(payload, encoding);
       const frmPayload = btoa(String.fromCharCode(...raw));
-      await requestJson(tts('as', 'applications', siteId, 'devices', targetId, 'down', 'push'), {
-        method: 'POST',
-        json: {
-          downlinks: [
-            {
-              f_port: parsedPort,
-              frm_payload: frmPayload,
-              confirmed,
-              priority: 'NORMAL',
+      const cmdSummary = encoding === 'text' ? payload.trim().slice(0, 32) || `${raw.length} B` : `${raw.length} B (${encoding})`;
+      let succeeded = 0;
+      let failedCount = 0;
+
+      for (const recipient of recipients) {
+        const nowIso = new Date().toISOString();
+        try {
+          await requestJson(tts('as', 'applications', siteId, 'devices', recipient.device_id, 'down', 'push'), {
+            method: 'POST',
+            json: {
+              downlinks: [
+                {
+                  f_port: parsedPort,
+                  frm_payload: frmPayload,
+                  confirmed,
+                  priority: 'NORMAL',
+                },
+              ],
             },
-          ],
-        },
-      });
-      setMessage(
-        `${raw.length} byte(s) queued for ${targetId} on port ${parsedPort}. Waiting for a Class A receive window after an uplink. Receipt is not yet confirmed.`,
-      );
-      setIsError(false);
+          });
+          succeeded += 1;
+          recordCommand({
+            siteId,
+            deviceId: recipient.device_id,
+            deviceLabel: recipient.label,
+            transport: 'lorawan',
+            commandLabel: `FPort ${parsedPort}: ${cmdSummary}`,
+            requestedValue: cmdSummary,
+            reportedValue: 'No matching report yet',
+            actor,
+            status: 'queued',
+            detail: `Queued in TTS (${raw.length} B, FPort ${parsedPort}) · awaiting Class A receive window`,
+            fPort: parsedPort,
+            requestedAt: nowIso,
+            queuedAt: new Date().toISOString(),
+          });
+        } catch (err) {
+          failedCount += 1;
+          const errMsg = err instanceof Error ? err.message : 'Downlink rejected by TTS';
+          recordCommand({
+            siteId,
+            deviceId: recipient.device_id,
+            deviceLabel: recipient.label,
+            transport: 'lorawan',
+            commandLabel: `FPort ${parsedPort}: ${cmdSummary}`,
+            requestedValue: cmdSummary,
+            reportedValue: 'Unchanged',
+            actor,
+            status: 'failed',
+            detail: errMsg,
+            error: errMsg,
+            fPort: parsedPort,
+            requestedAt: nowIso,
+            resolvedAt: new Date().toISOString(),
+          });
+        }
+      }
+
+      if (failedCount > 0 && succeeded === 0) {
+        setMessage('The downlink request was rejected by TTS. See the command log below.');
+        setIsError(true);
+      } else if (isBulk) {
+        setMessage(
+          `Queued for ${succeeded} of ${recipients.length} LoRaWAN device(s). Waiting for Class A receive windows — receipt is not yet confirmed.`,
+        );
+        setIsError(failedCount > 0);
+      } else {
+        setMessage(
+          `${raw.length} byte(s) queued for ${recipients[0].label} on port ${parsedPort}. Waiting for a Class A receive window after an uplink. Receipt is not yet confirmed.`,
+        );
+        setIsError(false);
+      }
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'The downlink request was not accepted.');
       setIsError(true);
@@ -181,30 +273,47 @@ function LorawanDownlinkPanel({ selectedDeviceId, focusTrigger, embedded = false
         </>
       )}
 
+      {isBulk && (
+        <div style={{ marginBottom: 16 }}>
+          <ConnectionBanner tone={bulkUnsupported.length ? 'warn' : 'info'} title="Bulk command scope.">
+            Sending to {bulkSupported.length} LoRaWAN {bulkSupported.length === 1 ? 'device' : 'devices'}.
+            {bulkUnsupported.length > 0 && (
+              <>
+                {' '}
+                {bulkUnsupported.length} BLE {bulkUnsupported.length === 1 ? 'device does' : 'devices do'} not support raw LoRaWAN downlinks and will be skipped:{' '}
+                {bulkUnsupported.map(d => d.label || d.device_id).join(', ')}.
+              </>
+            )}
+          </ConnectionBanner>
+        </div>
+      )}
+
       <form onSubmit={e => void handleSubmit(e)}>
         <div className="form-grid">
-          <label className="form-field">
-            Device
-            <select
-              required
-              disabled={sending || loading}
-              value={targetId}
-              onChange={e => setTargetId(e.target.value)}
-            >
-              <option value="">
-                {loading
-                  ? 'Loading devices…'
-                  : targets.length
-                    ? 'Choose a device'
-                    : 'No joined devices available'}
-              </option>
-              {targets.map(device => (
-                <option key={device.device_id} value={device.device_id}>
-                  {device.label || device.device_id} ({device.device_id})
+          {!isBulk && (
+            <label className="form-field">
+              Device
+              <select
+                required
+                disabled={sending || loading}
+                value={targetId}
+                onChange={e => setTargetId(e.target.value)}
+              >
+                <option value="">
+                  {loading
+                    ? 'Loading devices…'
+                    : targets.length
+                      ? 'Choose a device'
+                      : 'No joined devices available'}
                 </option>
-              ))}
-            </select>
-          </label>
+                {targets.map(device => (
+                  <option key={device.device_id} value={device.device_id}>
+                    {device.label || device.device_id} ({device.device_id})
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
 
           <label className="form-field">
             Application port (FPort)
@@ -279,9 +388,30 @@ function LorawanDownlinkPanel({ selectedDeviceId, focusTrigger, embedded = false
         </div>
       </form>
 
-      <p className="provisioning-message" data-tone={isError ? 'error' : 'info'} role="status">
-        {message}
-      </p>
+      <div style={{ marginTop: 16 }}>
+        <ConnectionBanner tone={isError ? 'err' : 'info'}>
+          {message}
+        </ConnectionBanner>
+      </div>
+
+      {!isBulk && activeCommand && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 16, marginTop: 16 }}>
+          <CommandInlineCard
+            command={activeCommand}
+            onCancel={() => cancelCommand(activeCommand.id)}
+          />
+          <CommandLifecycleTimeline command={activeCommand} />
+        </div>
+      )}
+
+      {deviceLog.length > 0 && (
+        <div style={{ marginTop: 16 }}>
+          <CommandLogTable
+            commands={deviceLog}
+            scopeLabel={isBulk ? 'Site commands' : targets.find(t => t.device_id === targetId)?.label || targetId}
+          />
+        </div>
+      )}
     </section>
   );
 }

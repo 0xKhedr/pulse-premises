@@ -77,7 +77,7 @@ export default function BuildingClient({ siteId, buildingId, initialFloorId, ini
               })}
             </div>
           ) : (
-            <p className="muted" style={{ padding: 14 }}>
+            <p className="muted" style={{ padding: 16 }}>
               No floors yet. <Link href={`/premises?site=${premises.site.id}&select=building:${building.id}`}>Add one in Premises</Link>.
             </p>
           )}

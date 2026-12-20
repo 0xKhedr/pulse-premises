@@ -1,21 +1,19 @@
-# syntax=docker/dockerfile:1.7
-FROM node:24-bookworm-slim AS builder
+FROM node:24-alpine AS build
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
-RUN npm run build
+RUN npm run build && npm prune --omit=dev
 
-FROM node:24-bookworm-slim AS runner
+FROM node:24-alpine
 WORKDIR /app
-ENV NODE_ENV=production PORT=3000 HOSTNAME=0.0.0.0 DB_FILE=/app/data/smarthome.db UPLOAD_DIR=/app/uploads NEXT_TELEMETRY_DISABLED=1
-COPY package.json package-lock.json ./
-RUN npm ci --omit=dev && mkdir -p /app/data /app/uploads && chown node:node /app/data /app/uploads
-COPY --from=builder --chown=node:node /app/.next ./.next
-COPY --from=builder --chown=node:node /app/public ./public
-COPY --from=builder --chown=node:node /app/server ./server
-COPY --from=builder --chown=node:node /app/server.mjs /app/next.config.mjs ./
+ENV NODE_ENV=production PORT=8000 HOSTNAME=0.0.0.0 NEXT_TELEMETRY_DISABLED=1
+COPY --from=build /app/package.json /app/server.mjs /app/next.config.mjs ./
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/public ./public
+COPY --from=build /app/server ./server
+COPY --from=build --chown=node:node /app/.next ./.next
 USER node
-EXPOSE 3000
+EXPOSE 8000
 CMD ["node", "server.mjs"]

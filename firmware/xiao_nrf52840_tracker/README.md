@@ -10,7 +10,7 @@ The mbed core is a different API. Bluefruit, TinyUSB, InternalFileSystem,
 LittleFS and Adafruit nRFCrypto are included with the Seeed core.
 
 Generate `ble_network_key.h` with `python tools/generate_ble_credentials.py`
-using the deployment's existing `.env` (requires `python-dotenv`). This preserves
+using `web/.env.local` (requires `python-dotenv`). This preserves
 an existing `BLE_RELAY_KEY`; the tracker, gateways and server must share it.
 The prepared firmware in this workspace already uses the Pi's existing key.
 Do not commit private headers or compiled firmware containing the building key.

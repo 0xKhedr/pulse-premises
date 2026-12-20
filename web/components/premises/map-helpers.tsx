@@ -239,7 +239,7 @@ export function DeviceMapLegend() {
         alignItems: 'center',
         flexWrap: 'wrap',
         gap: '8px 16px',
-        fontSize: '0.875rem',
+        fontSize: 12,
         color: 'var(--muted)',
       }}
     >
@@ -335,7 +335,7 @@ export function DeviceAppearanceEditor({
       }}
       onToggle={event => onToggle?.((event.currentTarget as HTMLDetailsElement).open)}
     >
-      <summary style={{ cursor: 'pointer', fontWeight: 700, fontSize: '0.875rem' }}>
+      <summary style={{ cursor: 'pointer', fontWeight: 700, fontSize: 12 }}>
         Name &amp; map icon
       </summary>
       <form onSubmit={handleSubmit} style={{ marginTop: 12, display: 'grid', gap: 10 }}>
@@ -384,7 +384,7 @@ export function DeviceAppearanceEditor({
                     justifyContent: 'center',
                     gap: 4,
                     padding: '6px 4px',
-                    fontSize: '0.72rem',
+                    fontSize: 11,
                     minHeight: 48,
                   }}
                 >
@@ -400,7 +400,7 @@ export function DeviceAppearanceEditor({
           Save name &amp; icon
         </button>
         {message && (
-          <p role="status" className="muted" style={{ margin: 0, fontSize: '0.8rem' }}>
+          <p role="status" className="muted" style={{ margin: 0, fontSize: 12 }}>
             {message}
           </p>
         )}

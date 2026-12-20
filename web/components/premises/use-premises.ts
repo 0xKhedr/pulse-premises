@@ -12,6 +12,7 @@ import type { Premises } from './types';
 export function usePremises(siteId: string | null, { live = false }: { live?: boolean } = {}) {
   const [premises, setPremises] = useState<Premises | null>(null);
   const [error, setError] = useState('');
+  const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const pending = useRef<number | undefined>(undefined);
 
   const reload = useCallback(async () => {
@@ -19,6 +20,7 @@ export function usePremises(siteId: string | null, { live = false }: { live?: bo
     try {
       const data = await loadPremises(siteId);
       setPremises(current => (data.site.id === siteId || !current ? data : current));
+      setUpdatedAt(new Date());
       setError('');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load the site');
@@ -27,6 +29,7 @@ export function usePremises(siteId: string | null, { live = false }: { live?: bo
 
   useEffect(() => {
     setPremises(null);
+    setUpdatedAt(null);
     void reload();
   }, [reload]);
 
@@ -41,10 +44,9 @@ export function usePremises(siteId: string | null, { live = false }: { live?: bo
 
   usePulseEvents(live && siteId ? [siteId] : [], event => {
     if (!event.name.startsWith('pulse.end_device.') && !event.name.startsWith('pulse.alarm.')) return;
-    // Coalesce bursts of uplinks into one refresh.
     window.clearTimeout(pending.current);
     pending.current = window.setTimeout(() => void reload(), 500);
   });
 
-  return { premises, error, reload, setPremises };
+  return { premises, error, updatedAt, reload, setPremises };
 }

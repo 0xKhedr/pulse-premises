@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { RIGHTS, requireRights, sessionById } from './auth.mjs';
 import { audit } from './audit.mjs';
-import { env, flag, integer, ttsUrl } from './config.mjs';
+import { env, integer, ttsUrl } from './config.mjs';
 import { insert, one, query, update } from './db.mjs';
 import { ApiError, check, notFound } from './errors.mjs';
 import { applyProfile, createDeviceRow, defaultProfile, deviceRow } from './end-devices.mjs';
@@ -69,7 +69,7 @@ async function enrollmentStatus(applicationId) {
   const devices = new Map((await query('SELECT device_id FROM pulse.end_devices WHERE application_id=$1', [applicationId])).map(row => [row.device_id, row]));
   const candidates = rows.map(row => candidateMessage(row, devices));
   return {
-    enabled: flag('AUTO_ENROLLMENT_ENABLED', true),
+    enabled: true,
     open: remaining > 0,
     opened_by: remaining ? state.opened_by : '',
     seconds_remaining: remaining,
@@ -198,7 +198,6 @@ async function decide(context, applicationId, devEui, kind) {
     if (device) await query('DELETE FROM pulse.end_devices WHERE id=$1', [device.id]);
     await update('enrollment_candidates', row.id, { status: 'rejected', decided_by: user, decided_at: new Date(), registration_error: null });
   } else if (kind === 'accept') {
-    check(flag('AUTO_ENROLLMENT_ENABLED', true), 'Device enrollment is disabled', 'failed_precondition', 'enrollment_disabled');
     if (['online', 'awaiting_join'].includes(row.status)) return;
     const key = sharedKey();
     check(row.join_eui === hex(env('JOIN_EUI', '0000000000000000'), 16, 'JOIN_EUI') && row.verified_key_hash === keyHash(key), 'The credentials changed. Scan for a fresh verified join request before accepting.', 'failed_precondition', 'credentials_changed');
@@ -227,7 +226,6 @@ export function enrollmentRoutes(add) {
   add('POST', `${base}/open`, async context => {
     const applicationId = context.params.application_id;
     await requireRights(context, applicationId, RIGHTS.devicesWrite);
-    check(flag('AUTO_ENROLLMENT_ENABLED', true), 'Over-the-air enrollment is disabled', 'failed_precondition', 'enrollment_disabled');
     sharedKey();
     const seconds = context.body.seconds ?? integer('AUTO_ENROLLMENT_WINDOW_SECONDS', 600);
     check(Number.isInteger(seconds), 'seconds must be a whole number');

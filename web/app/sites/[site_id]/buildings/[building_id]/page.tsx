@@ -6,7 +6,7 @@ import Workspace from '@/components/layout/workspace';
 import BuildingClient from '@/components/premises/building-client';
 
 export const dynamic = 'force-dynamic';
-export const metadata: Metadata = { title: 'Building | Smart Building' };
+export const metadata: Metadata = { title: 'Building | Pulse Premises' };
 
 export default async function BuildingPage({
   params,

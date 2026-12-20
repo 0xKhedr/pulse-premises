@@ -374,7 +374,7 @@ export default function DeviceEnrollmentPanel() {
         {statusBannerText}
       </p>
 
-      <h3 style={{ marginTop: 18 }}>Device approvals</h3>
+      <h3 style={{ marginTop: 16 }}>Device approvals</h3>
       <p className="muted">
         Review new nodes and track accepted nodes awaiting their first uplink. Revoking approval removes the TTN
         registration. A TTN session alone does not confirm that a node is sending data.
@@ -454,13 +454,13 @@ export default function DeviceEnrollmentPanel() {
       </div>
 
       {actionMessage && (
-        <p role="status" aria-live="polite" style={{ marginTop: 10, fontSize: '0.9rem' }}>
+        <p role="status" aria-live="polite" style={{ marginTop: 10, fontSize: 12 }}>
           {actionMessage}
         </p>
       )}
 
       {visibleRows.length === 0 ? (
-        <p className="muted" style={{ marginTop: 14 }}>
+        <p className="muted" style={{ marginTop: 16 }}>
           {allCandidates.length
             ? 'No devices match this view and search.'
             : 'No verified devices recorded. Open a scan to discover nodes.'}

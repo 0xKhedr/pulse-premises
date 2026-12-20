@@ -218,14 +218,14 @@ export default function ProvisionOptionsClient() {
           {loading ? 'Refreshing…' : 'Refresh'}
         </button>
         <button type="button" className="success" onClick={openBulkModal}>
-          Bulk Import CSV
+          Bulk import CSV
         </button>
         <button
           type="button"
           className="secondary"
           onClick={() => setShowRawJson(prev => !prev)}
         >
-          {showRawJson ? 'Hide Raw JSON' : 'Show Raw JSON'}
+          {showRawJson ? 'Hide raw JSON' : 'Show raw JSON'}
         </button>
         {data && (
           <button type="button" className="secondary" onClick={() => void handleCopyJson()}>
@@ -246,11 +246,11 @@ export default function ProvisionOptionsClient() {
           display: 'grid',
           gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
           gap: 16,
-          marginBottom: 22,
+          marginBottom: 24,
         }}
       >
         <div className="summary-card">
-          <div className="label">Node Types</div>
+          <div className="label">Node types</div>
           <div className="value">
             {loading ? '—' : counts.nodeTypeCount}
           </div>
@@ -258,7 +258,7 @@ export default function ProvisionOptionsClient() {
         </div>
 
         <div className="summary-card">
-          <div className="label">Active Profiles</div>
+          <div className="label">Active profiles</div>
           <div className="value">
             {loading ? '—' : counts.profileCount}
           </div>
@@ -284,8 +284,8 @@ export default function ProvisionOptionsClient() {
         </div>
       </div>
 
-      <div className="card" style={{ marginBottom: 22 }}>
-        <h2>Available Node Types</h2>
+      <div className="card" style={{ marginBottom: 24 }}>
+        <h2>Available node types</h2>
         <p className="muted">These are the node categories that LILYGO devices can register as.</p>
         {loading ? (
           <div className="empty-state">Loading…</div>
@@ -303,8 +303,8 @@ export default function ProvisionOptionsClient() {
       </div>
 
       {data?.profiles && data.profiles.length > 0 && (
-        <div className="card" style={{ marginBottom: 22 }}>
-          <h2>Provisionable Sensor Profiles</h2>
+        <div className="card" style={{ marginBottom: 24 }}>
+          <h2>Provisionable sensor profiles</h2>
           <p className="muted">
             Active sensor profiles advertised in <code>/provision-options</code>.
           </p>
@@ -315,9 +315,9 @@ export default function ProvisionOptionsClient() {
                   <th>ID</th>
                   <th>Profile</th>
                   <th>Code</th>
-                  <th>Node Type</th>
+                  <th>Node type</th>
                   <th>Encoder</th>
-                  <th>Uplink Interval</th>
+                  <th>Uplink interval</th>
                 </tr>
               </thead>
               <tbody>
@@ -348,7 +348,7 @@ export default function ProvisionOptionsClient() {
         </div>
       )}
 
-      <div className="card" style={{ marginBottom: 22 }}>
+      <div className="card" style={{ marginBottom: 24 }}>
         <h2>Provisioning locations</h2>
         <p className="muted">
           A provisioning request names one of <code>site_id</code>, <code>floor_id</code>,{' '}
@@ -364,7 +364,7 @@ export default function ProvisionOptionsClient() {
             {search.trim() ? 'No locations match your filter.' : 'No sites yet. Create one in Premises, then refresh this page.'}
           </div>
         ) : (
-          <div className="table-wrap" style={{ marginTop: 14 }}>
+          <div className="table-wrap" style={{ marginTop: 16 }}>
             <table>
               <thead>
                 <tr>
@@ -422,7 +422,7 @@ export default function ProvisionOptionsClient() {
                 marginBottom: 10,
               }}
             >
-              <h2 style={{ margin: 0 }}>Bulk Provision Devices</h2>
+              <h2 style={{ margin: 0 }}>Bulk provision devices</h2>
               <button
                 type="button"
                 className="secondary"
@@ -436,7 +436,7 @@ export default function ProvisionOptionsClient() {
               Upload a CSV with headers:{' '}
               <code>dev_eui, profile_id, building, floor, zone, app_key, name</code> (zone, app_key and name optional)
             </p>
-            <form onSubmit={handleBulkSubmit} style={{ display: 'grid', gap: 14 }}>
+            <form onSubmit={handleBulkSubmit} style={{ display: 'grid', gap: 16 }}>
               <input ref={fileInputRef} type="file" accept=".csv" />
               {bulkStatus && (
                 <div

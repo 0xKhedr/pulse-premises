@@ -4,16 +4,21 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { pulse, requestJson, tts } from '@/lib/api-client';
 import { useSite } from '@/components/layout/site-context';
-import { gatewayStats, listSiteDevices, type TtsGateway } from '@/components/premises/data';
+import { listSiteDevices, type TtsGateway } from '@/components/premises/data';
 import { resolveDeviceState } from '@/components/premises/map-helpers';
 import type { PortfolioSummary } from './types';
 import { SummaryMetrics } from './summary-metrics';
 import { ConnectivityPanel } from './connectivity-panel';
+import { GatewaySummaryCard } from './gateway-summary-card';
+import { summarizeGateways, type GatewayConnectionStats } from './gateway-summary-data';
 import { ManagementTools } from './management-tools';
 import { Icon } from '@/components/layout/icons';
+import { ConnectionBanner } from '@/components/ui/pulse-inventory';
+import { CommandLogTable, useCommandTracking } from '@/components/ui/command-tracking';
 
 export default function Dashboard() {
-  const { sites, loaded: sitesLoaded } = useSite();
+  const { user, sites, siteId, loaded: sitesLoaded } = useSite();
+  const { commandsForSite } = useCommandTracking();
   const [data, setData] = useState<PortfolioSummary | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -46,11 +51,17 @@ export default function Dashboard() {
             };
           }),
         ),
-        requestJson<{ gateways?: TtsGateway[] }>(`${tts('gateways')}?field_mask=name&limit=1000`).catch(() => ({ gateways: [] })),
+        requestJson<{ gateways?: TtsGateway[] }>(`${tts('gateways')}?field_mask=name&limit=1000`).catch(() => null),
       ]);
 
-      const gateways = gatewaysResp.gateways ?? [];
-      const stats = await gatewayStats(gateways.map(g => g.ids.gateway_id));
+      const gateways = gatewaysResp?.gateways ?? [];
+      const stats = gateways.length ? await requestJson<{ entries?: Record<string, GatewayConnectionStats> }>(tts('gs', 'gateways', 'connection', 'stats'), {
+        method: 'POST',
+        json: {
+          gateway_ids: gateways.map(gateway => ({ gateway_id: gateway.ids.gateway_id })),
+          field_mask: { paths: ['connected_at', 'disconnected_at', 'last_status_received_at', 'last_uplink_received_at', 'uplink_count', 'downlink_count'] },
+        },
+      }).then(response => response.entries ?? {}).catch(() => null) : {};
 
       const summary: PortfolioSummary = {
         sites: sites.length,
@@ -59,7 +70,7 @@ export default function Dashboard() {
         zones: 0,
         assets: 0,
         devices: { total: 0, online: 0, stale: 0, offline: 0, never_connected: 0, active_alarms: 0 },
-        gateways: { total: gateways.length, online: 0, offline: 0, errors: 0 },
+        gateways: gatewaysResp ? summarizeGateways(gateways, stats) : null,
       };
 
       for (const site of siteResults) {
@@ -76,12 +87,6 @@ export default function Dashboard() {
           else if (state === 'offline') summary.devices.offline += 1;
           else summary.devices.never_connected += 1;
         }
-      }
-
-      for (const gw of gateways) {
-        const s = stats[gw.ids.gateway_id];
-        if (s?.connected_at && !s.disconnected_at) summary.gateways.online += 1;
-        else summary.gateways.offline += 1;
       }
 
       if (controller.signal.aborted || signal?.aborted) return;
@@ -133,7 +138,7 @@ export default function Dashboard() {
           </button>
           <Link className="primary-button" href="/premises">
             <Icon name="map" />
-            Edit premises
+            Open premises
           </Link>
         </div>
       </section>
@@ -141,19 +146,46 @@ export default function Dashboard() {
       <p className="status-line" role="status" data-state={updated ? 'live' : 'pending'}>
         {updated ? `Last updated ${updated.toLocaleTimeString()} · refreshes every 30 s` : 'Connecting to your portfolio…'}
       </p>
+      {(user?.id === 'preview' || user?.name.toLowerCase().includes('preview')) && (
+        <ConnectionBanner tone="info" title="Demonstration data.">
+          Responses are simulated. No commands reach physical devices.
+        </ConnectionBanner>
+      )}
       {error && (
-        <p className="summary-notice" role="alert">
-          {error} {data && 'Showing the last successful snapshot.'}{' '}
-          {expired && <a href="/login?next=%2Fadmin">Sign in again</a>}
-        </p>
+        <ConnectionBanner
+          tone="err"
+          title="The Things Stack is unreachable."
+          action={
+            expired ? (
+              <a className="btn secondary small" href="/login?next=%2Fadmin">
+                Sign in again
+              </a>
+            ) : (
+              <button type="button" className="secondary small" onClick={() => void load()}>
+                Try again
+              </button>
+            )
+          }
+        >
+          {error} {data && updated ? `Showing last known data from ${updated.toLocaleTimeString()}.` : ''}
+        </ConnectionBanner>
       )}
 
       <SummaryMetrics data={data} loading={loading} />
       <ConnectivityPanel data={data} />
+      <GatewaySummaryCard data={data} loading={loading} />
+      {commandsForSite(siteId).length > 0 && (
+        <div style={{ marginBottom: 24 }}>
+          <CommandLogTable
+            commands={commandsForSite(siteId).slice(0, 6)}
+            scopeLabel={sites.find(s => s.id === siteId)?.name || 'All sites'}
+          />
+        </div>
+      )}
       <ManagementTools />
 
       <footer className="page-footer">
-        <span>Smart Building · Operations console</span>
+        <span>Pulse Premises · IBM Carbon Operations Console</span>
       </footer>
     </>
   );

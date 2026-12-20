@@ -154,7 +154,7 @@ function LorawanConfigurationClient({
         <p className="muted">
           Requires the updated environment_lpp_node firmware. The setting is saved on the device and survives restarts.
         </p>
-        <p data-last-queued style={{ padding: 14, background: 'var(--gray-10)', borderRadius: 8 }}>
+        <p data-last-queued style={{ padding: 16, background: 'var(--gray-10)', borderRadius: 8 }}>
           {lastQueuedText}
         </p>
         <form onSubmit={submit} data-configuration-form>
@@ -179,7 +179,7 @@ function LorawanConfigurationClient({
             30–86,400 seconds (24 hours). Firmware default: 30 seconds. Longer intervals also mean a longer wait for future
             configuration changes.
           </p>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginTop: 20 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginTop: 24 }}>
             <button type="submit" className="primary-button" data-configuration-send disabled={busy || !canQueue || !isValid}>
               Queue send-rate change
             </button>

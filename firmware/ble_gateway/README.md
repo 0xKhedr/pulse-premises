@@ -23,7 +23,7 @@ python tools/generate_ble_credentials.py
 python tools/generate_lorawan_credentials.py
 ```
 
-The BLE tool adds a random `BLE_RELAY_KEY` to `.env` only if missing and writes
+The BLE tool adds a random `BLE_RELAY_KEY` to `web/.env.local` only if missing and writes
 matching private `ble_network_key.h` headers to both BLE sketch folders. Existing
 BLE and LoRaWAN keys are preserved. Private headers are excluded from Git and
 Docker builds. Set **the same BLE_RELAY_KEY on the actual platform server**,

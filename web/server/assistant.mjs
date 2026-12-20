@@ -32,19 +32,11 @@ const GUIDE = [
     ],
   },
   {
-    id: 'page-monitor',
-    page: '/monitor',
-    title: 'Live Monitor',
-    keywords: ['monitor', 'live', 'floor', 'map', 'real-time', 'realtime', 'sse', 'readings'],
-    body: '**Monitor** (`/monitor`) displays your site GPS map and interactive floor plans on OpenLayers, updating live over SSE as sensor readings and tracker fixes arrive. Click any building, zone, asset or device to inspect live readings.',
-    actions: [{ type: 'navigate', label: 'Open Monitor', url: '/monitor' }],
-  },
-  {
     id: 'page-premises',
     page: '/premises',
-    title: 'Premises editor',
-    keywords: ['premises', 'site', 'building', 'floor', 'zone', 'asset', 'floorplan', 'footprint', 'place', 'drag', 'upload'],
-    body: 'Use **Premises** (`/premises`) to create sites (TTS applications), draw building footprints and zones, upload floor plans, create assets, and drag devices or gateways onto maps.',
+    title: 'Premises map & editor',
+    keywords: ['premises', 'monitor', 'live', 'map', 'real-time', 'realtime', 'sse', 'readings', 'site', 'building', 'floor', 'zone', 'asset', 'floorplan', 'footprint', 'place', 'drag', 'upload'],
+    body: 'Use **Premises** (`/premises`) to monitor live site GPS maps and interactive floor plans over SSE, inspect sensor readings and tracker fixes, create sites (TTS applications), draw building footprints and zones, upload floor plans, create assets, and drag devices or gateways onto maps.',
     actions: [{ type: 'navigate', label: 'Open Premises', url: '/premises' }],
   },
   {
@@ -77,20 +69,20 @@ const GUIDE = [
   {
     id: 'page-alarms',
     page: '/admin/alarms',
-    title: 'Alarms & Alarm settings',
-    keywords: ['alarm', 'alarms', 'alert', 'alerts', 'acknowledge', 'resolve', 'threshold', 'email', 'recipient', 'override'],
-    body: 'View, filter, acknowledge and resolve active alarms in **Alarms** (`/admin/alarms`). Configure email recipients, templates and per-device threshold overrides in **Alarm settings** (`/alarm-settings-page`).',
+    title: 'Alarms',
+    keywords: ['alarm', 'alarms', 'alert', 'alerts', 'acknowledge', 'resolve', 'threshold', 'override', 'settings'],
+    body: 'View, filter, acknowledge and resolve active alarms in **Alarms** (`/admin/alarms`), and configure per-device threshold overrides in the **Settings** tab (`/admin/alarms?tab=settings`).',
     actions: [
       { type: 'navigate', label: 'Open Alarms', url: '/admin/alarms' },
-      { type: 'navigate', label: 'Alarm settings', url: '/alarm-settings-page' },
+      { type: 'navigate', label: 'Alarm settings', url: '/admin/alarms?tab=settings' },
     ],
   },
   {
     id: 'page-profiles',
     page: '/sensor-profile-manager',
-    title: 'Sensor profiles, catalog & firmware',
-    keywords: ['profile', 'profiles', 'decoder', 'formatter', 'catalog', 'firmware', 'module', 'template', 'zip'],
-    body: 'Manage telemetry schemas, alarm rules and TTS payload formatters in **Sensor profiles** (`/sensor-profile-manager`), hardware models in **Sensor catalog**, and C++ driver templates in **Firmware modules**.',
+    title: 'Sensor profiles',
+    keywords: ['profile', 'profiles', 'decoder', 'formatter'],
+    body: 'Manage telemetry schemas, alarm rules and TTS payload formatters in **Sensor profiles** (`/sensor-profile-manager`).',
     actions: [{ type: 'navigate', label: 'Open Sensor profiles', url: '/sensor-profile-manager' }],
   },
   {
@@ -114,17 +106,14 @@ const PAGE_ALIASES = [
   [['reports tab', 'reports'], '/dashboards?tab=reports', 'Reports'],
   [['dashboard settings'], '/dashboards?tab=settings', 'Dashboard settings'],
   [['statistics', 'dashboards', 'analytics'], '/dashboards', 'Statistics & Dashboards'],
-  [['live floor', 'monitor', 'live map'], '/monitor', 'Live Monitor'],
-  [['premises', 'site map', 'floor plan', 'placement'], '/premises', 'Premises editor'],
+  [['premises', 'site map', 'floor plan', 'placement', 'live floor', 'monitor', 'live map'], '/premises', 'Premises'],
   [['enrollment', 'enroll'], '/device-capabilities-manager?tab=enrollment', 'Device enrollment'],
   [['devices', 'device list'], '/device-capabilities-manager', 'Devices'],
   [['ble', 'bridges', 'intermediate gateways', 'trackers'], '/admin/ble-bridges', 'Intermediate gateways'],
   [['gateways', 'gateway monitor'], '/gateway-monitor', 'Gateways'],
-  [['alarm settings', 'recipients', 'overrides'], '/alarm-settings-page', 'Alarm settings'],
+  [['alarm settings', 'overrides'], '/admin/alarms?tab=settings', 'Alarm settings'],
   [['alarms', 'alerts'], '/admin/alarms', 'Alarms'],
   [['profiles', 'sensor profiles'], '/sensor-profile-manager', 'Sensor profiles'],
-  [['catalog', 'sensor catalog'], '/sensor-catalog-manager', 'Sensor catalog'],
-  [['firmware'], '/firmware-module-manager', 'Firmware modules'],
   [['provisioning', 'bulk import'], '/admin/provision-options', 'Provisioning'],
   [['audit log', 'audit'], '/admin/audit-log', 'Audit log'],
   [['overview', 'home'], '/admin', 'Overview'],
@@ -198,7 +187,7 @@ export function suggestionsFor(page = '') {
     return ['Average temperature today', 'Energy usage this week', 'Show active alarms', 'How do I set electricity tariff?'];
   }
   if (clean.startsWith('/admin/ble-bridges')) {
-    return ['Show indoor trackers', 'How does RSSI tracking work?', 'How many devices are offline?', 'Open Monitor'];
+    return ['Show indoor trackers', 'How does RSSI tracking work?', 'How many devices are offline?', 'Open Premises'];
   }
   if (clean.startsWith('/admin/alarms')) {
     return ['Show active alarms', 'Acknowledge the latest alarm', 'Open Alarm settings', 'How many devices are offline?'];
@@ -351,7 +340,7 @@ export async function answerQuestion(context, { message, page = '', application_
       return {
         kind: 'data',
         reply: `**${devs.length}** indoor tracker(s) on **${appId}**:\n${lines.join('\n')}`,
-        actions: [{ type: 'navigate', label: 'Open Monitor', url: '/monitor' }],
+        actions: [{ type: 'navigate', label: 'Open Premises', url: '/premises' }],
       };
     }
 

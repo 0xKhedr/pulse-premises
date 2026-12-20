@@ -4,7 +4,7 @@ import Workspace from '@/components/layout/workspace';
 import PremisesEditor from '@/components/premises/premises-editor';
 
 export const dynamic = 'force-dynamic';
-export const metadata: Metadata = { title: 'Premises | Smart Building' };
+export const metadata: Metadata = { title: 'Premises | Pulse Premises' };
 
 export default async function PremisesPage({
   searchParams,

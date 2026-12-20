@@ -1,6 +1,5 @@
 import { RIGHTS, requireAdmin, requireRights } from './auth.mjs';
 import { audit } from './audit.mjs';
-import { env, flag, integer } from './config.mjs';
 import { insert, one, pick, query, update } from './db.mjs';
 import { check, notFound } from './errors.mjs';
 import { deviceState, effectiveRules } from './end-devices.mjs';
@@ -8,7 +7,7 @@ import { deviceIds, publish } from './events.mjs';
 import { csv, redact } from './exports.mjs';
 
 // Alarms: raised by profile rules on uplinks, by battery/signal checks and by
-// the offline watchdog; acknowledged and resolved by users; e-mailed when enabled.
+// the offline watchdog; acknowledged and resolved by users.
 
 export function ruleMatches(rule, value) {
   if (value == null) return false;
@@ -119,26 +118,6 @@ export function publishAlarm(name, alarm) {
   publish(name, deviceIds(alarm.application_id, alarm.device_id), { alarm_id: alarm.id, alarm_message: alarm.alarm_message, severity: alarm.severity, resolved: !!alarm.resolved_at, acknowledged: !!alarm.acknowledged_at });
 }
 
-/** E-mails new alarms to the enabled recipients, when alerts are enabled. */
-export async function sendAlarmEmail(row, alarms, telemetry, place = {}) {
-  if (!flag('ALERT_EMAIL_ENABLED') || !alarms.length) return;
-  const recipients = (await query('SELECT email FROM pulse.alarm_recipients WHERE enabled')).map(item => item.email);
-  if (env('ALERT_EMAIL_TO')) recipients.push(...env('ALERT_EMAIL_TO').split(',').map(email => email.trim()).filter(Boolean));
-  if (!recipients.length) return;
-  const { default: nodemailer } = await import('nodemailer');
-  const port = integer('SMTP_PORT', 587);
-  const transport = nodemailer.createTransport({ host: env('SMTP_SERVER', 'smtp.gmail.com'), port, secure: port === 465, auth: { user: env('ALERT_EMAIL_FROM'), pass: env('ALERT_EMAIL_PASSWORD') } });
-  const template = await emailTemplate();
-  const values = { device_id: row.device_id, application_id: row.application_id, site: row.application_id, building: place.building || '', floor: place.floor || '', zone: place.zone || '', asset: place.asset || '', alarms: alarms.map(alarm => alarm.alarm_message).join(', '), telemetry: JSON.stringify(telemetry), timestamp: new Date().toISOString() };
-  const render = text => text.replace(/\{([a-z_]+)\}/g, (match, key) => values[key] ?? match);
-  await transport.sendMail({ from: env('ALERT_EMAIL_FROM'), to: [...new Set(recipients)], subject: render(template.subject_template), text: render(template.body_template) });
-}
-
-const DEFAULT_TEMPLATE = { subject_template: 'Building alarm: {device_id}', body_template: '{alarms}\nDevice: {device_id}\nLocation: {site} / {building} / {floor} / {zone}\n{telemetry}' };
-async function emailTemplate() {
-  return (await one('SELECT subject_template, body_template FROM pulse.alarm_email_templates ORDER BY created_at LIMIT 1')) || DEFAULT_TEMPLATE;
-}
-
 /** Raises an offline alarm for placed devices that stopped reporting (runs every 30 s). */
 export async function offlineWatchdog() {
   const rows = await query(`SELECT d.* FROM pulse.end_devices d WHERE d.placed AND d.last_seen_at IS NOT NULL
@@ -148,7 +127,6 @@ export async function offlineWatchdog() {
     const alarm = await insert('alarms', { application_id: row.application_id, device_id: row.device_id, alarm_type: 'SYSTEM_OFFLINE', alarm_message: 'Device offline', source: 'system', severity: 'warning' });
     await refreshAlarmState(row);
     publishAlarm('pulse.alarm.raise', alarm);
-    void sendAlarmEmail(row, [alarm], row.telemetry || {}).catch(() => {});
   }
 }
 
@@ -199,42 +177,6 @@ export function alarmRoutes(add) {
       return alarmMessage(updated);
     });
   }
-
-  add('GET', '/alarm_recipients', async () => ({ alarm_recipients: (await query('SELECT id, created_at, updated_at, email, enabled FROM pulse.alarm_recipients ORDER BY created_at')) }));
-  add('POST', '/alarm_recipients', async context => {
-    requireAdmin(context);
-    const email = String(context.body.alarm_recipient?.email || '').trim().toLowerCase();
-    check(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email), 'Invalid e-mail address');
-    const row = await insert('alarm_recipients', { email, enabled: true });
-    await audit(context, 'add_alarm_recipient', 'alarm_recipient', email);
-    return pick(row, ['id', 'created_at', 'updated_at', 'email', 'enabled']);
-  });
-  add('PUT', '/alarm_recipients/{recipient_id}', async context => {
-    requireAdmin(context);
-    const row = await one('SELECT * FROM pulse.alarm_recipients WHERE id::text=$1', [context.params.recipient_id]);
-    if (!row) throw notFound('alarm recipient');
-    check(context.body.field_mask?.paths?.length === 1 && context.body.field_mask.paths[0] === 'enabled', 'Only enabled can be updated');
-    return pick(await update('alarm_recipients', row.id, { enabled: !!context.body.alarm_recipient?.enabled }), ['id', 'created_at', 'updated_at', 'email', 'enabled']);
-  });
-  add('DELETE', '/alarm_recipients/{recipient_id}', async context => {
-    requireAdmin(context);
-    const row = await one('DELETE FROM pulse.alarm_recipients WHERE id::text=$1 RETURNING email', [context.params.recipient_id]);
-    if (!row) throw notFound('alarm recipient');
-    await audit(context, 'delete_alarm_recipient', 'alarm_recipient', row.email);
-    return {};
-  });
-  add('GET', '/alarm_email_template', async () => emailTemplate());
-  add('PUT', '/alarm_email_template', async context => {
-    requireAdmin(context);
-    const message = context.body.alarm_email_template || {};
-    const values = { subject_template: String(message.subject_template || '').trim(), body_template: String(message.body_template || '').trim() };
-    check(values.subject_template && values.body_template, 'subject_template and body_template are required');
-    const existing = await one('SELECT id FROM pulse.alarm_email_templates ORDER BY created_at LIMIT 1');
-    if (existing) await update('alarm_email_templates', existing.id, values);
-    else await insert('alarm_email_templates', values);
-    await audit(context, 'update_alarm_email_template', 'alarm_email_template', null);
-    return values;
-  });
 
   add('GET', '/audit_events', async context => {
     requireAdmin(context);

@@ -1,6 +1,6 @@
 #pragma once
 
-// Generate firmware/lorawan_credentials.h from .env with:
+// Generate firmware/lorawan_credentials.h from web/.env.local with:
 // python tools/generate_lorawan_credentials.py
 #define SBMS_JOIN_EUI_LSB_BYTES \
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00

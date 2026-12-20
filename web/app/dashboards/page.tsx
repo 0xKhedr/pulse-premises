@@ -4,7 +4,7 @@ import Workspace from '@/components/layout/workspace';
 import DashboardsClient from '@/components/dashboards/dashboards-client';
 
 export const dynamic = 'force-dynamic';
-export const metadata: Metadata = { title: 'Statistics & Dashboards | Smart Building' };
+export const metadata: Metadata = { title: 'Statistics & Dashboards | Pulse Premises' };
 
 export default async function DashboardsPage({
   searchParams,

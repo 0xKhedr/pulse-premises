@@ -188,7 +188,6 @@ def generate(source: Path, output: Path, application_id: str, uploads: Path):
         copy('audit_events', ({**r, **common('audit_log',r), **app, 'actor':str(r['actor'] or 'legacy')[:36], 'details':parsed(r['details'])} for r in rows('audit_log')))
         copy('enrollment_candidates', ({**r, **common('device_enrollment_candidates',r), 'ttn_check':parsed(r['ttn_check_json'])} for r in rows('device_enrollment_candidates')))
         copy('gateway_candidates', ({**r, **common('gateway_approval_candidates',r)} for r in rows('gateway_approval_candidates')))
-        copy('gateway_journal_cursors', ({**r, **common('gateway_attempt_cursors',r,r['boot_id'])} for r in rows('gateway_attempt_cursors')))
         sql.write('DO $$ BEGIN\n')
         for table,n in report['target_counts'].items():
             sql.write(f"IF (SELECT count(*) FROM pulse.{table}) <> {n} THEN RAISE EXCEPTION 'Migration count mismatch: {table}'; END IF;\n")

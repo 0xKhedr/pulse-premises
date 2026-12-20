@@ -3,7 +3,7 @@ import { formatCount, plural } from '@/lib/format';
 import { Icon } from '@/components/layout/icons';
 import type { PortfolioSummary } from './types';
 
-const SEGMENT_COLORS = ['var(--green)', 'var(--amber)', 'var(--red)', 'var(--neutral)'];
+const SEGMENT_COLORS = ['var(--ok)', 'var(--caution)', 'var(--err)', 'var(--neutral)'];
 const SEGMENT_LABELS = ['Online', 'Stale', 'Offline', 'Never connected'];
 
 export function ConnectivityPanel({ data }: { data: PortfolioSummary | null }) {
@@ -15,7 +15,7 @@ export function ConnectivityPanel({ data }: { data: PortfolioSummary | null }) {
     data &&
     (devices!.active_alarms > 0 ||
       devices!.offline + devices!.stale > 0 ||
-      data.gateways.offline + data.gateways.errors > 0 ||
+      !data.gateways || data.gateways.offline + data.gateways.unknown > 0 ||
       devices!.never_connected > 0);
 
   return (
@@ -78,9 +78,14 @@ export function ConnectivityPanel({ data }: { data: PortfolioSummary | null }) {
                 {plural(devices!.offline + devices!.stale, 'device')} offline or stale
               </Link>
             )}
-            {data.gateways.offline + data.gateways.errors > 0 && (
+            {!!data.gateways?.offline && (
               <Link className="attention-item" href="/gateway-monitor">
-                {plural(data.gateways.offline + data.gateways.errors, 'gateway')} offline or in error
+                {plural(data.gateways.offline, 'gateway')} offline
+              </Link>
+            )}
+            {(!data.gateways || data.gateways.unknown > 0) && (
+              <Link className="attention-item" data-tone="neutral" href="/gateway-monitor">
+                {data.gateways ? `${plural(data.gateways.unknown, 'gateway')} with unknown connection status` : 'Gateway data unavailable'}
               </Link>
             )}
             {devices!.never_connected > 0 && (

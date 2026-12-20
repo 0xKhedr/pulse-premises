@@ -4,7 +4,7 @@ import Workspace from '@/components/layout/workspace';
 import DeviceCapabilitiesClient from '@/components/devices/device-capabilities-client';
 
 export const dynamic = 'force-dynamic';
-export const metadata: Metadata = { title: 'Devices | Smart Building' };
+export const metadata: Metadata = { title: 'Devices | Pulse Premises' };
 
 export default async function DeviceCapabilitiesManagerPage() {
   const user = await requireUser('/device-capabilities-manager');

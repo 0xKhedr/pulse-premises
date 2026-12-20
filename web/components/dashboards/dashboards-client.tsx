@@ -64,6 +64,22 @@ const RANGES: Array<{ key: RangeKey; label: string }> = [
   { key: 'custom', label: 'Custom range' },
 ];
 
+const METRIC_LABELS: Record<string, string> = {
+  temperature: 'Temperature',
+  humidity: 'Humidity',
+  co2: 'CO₂',
+  pm25: 'PM2.5',
+  occupancy: 'Occupancy',
+  power_w: 'Power (W)',
+  lux: 'Light (lux)',
+  water_lpm: 'Water (L/min)',
+};
+
+/** Sentence-case metric label (design labels are never upper-cased). */
+function metricLabel(key: string): string {
+  return METRIC_LABELS[key] ?? key.charAt(0).toUpperCase() + key.slice(1).replace(/_/g, ' ');
+}
+
 function statePill(state?: string | null): string {
   const s = (state || '').toLowerCase();
   if (s === 'critical' || s === 'offline') return 'status-pill bad';
@@ -488,14 +504,14 @@ export default function DashboardsClient({ initialTab }: { initialTab?: string }
       ) : loading && !data && tab !== 'settings' && tab !== 'reports' ? (
         <div className="card"><div className="empty-state">Loading analytics…</div></div>
       ) : tab === 'overview' && data ? (
-        <div style={{ display: 'grid', gap: 18 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 14 }}>
+        <div style={{ display: 'grid', gap: 24 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 16 }}>
             {(['temperature', 'humidity', 'co2', 'pm25', 'occupancy', 'power_w', 'lux', 'water_lpm'] as const).map(key => {
               const k = kpis[key];
               return (
                 <div key={key} className="summary-card">
                   <div className="label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span>{key.replace('_', ' ').toUpperCase()}</span>
+                    <span>{metricLabel(key)}</span>
                     {k?.status && <span className={statePill(k.status)}>{k.status}</span>}
                   </div>
                   <div className="value">{formatKpi(k)}</div>
@@ -505,7 +521,7 @@ export default function DashboardsClient({ initialTab }: { initialTab?: string }
             })}
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: 18 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: 24 }}>
             <section className="card">
               <h2>Temperature trend</h2>
               <LineChart points={trends.temperature || []} warn={thresholds?.temperature?.warn} crit={thresholds?.temperature?.crit} unit="°C" color="#0f62fe" />
@@ -524,7 +540,7 @@ export default function DashboardsClient({ initialTab }: { initialTab?: string }
             </section>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 18 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 24 }}>
             <section className="card">
               <h2>System status</h2>
               <ul className="row-list">
@@ -546,13 +562,13 @@ export default function DashboardsClient({ initialTab }: { initialTab?: string }
           </div>
         </div>
       ) : tab === 'energy' && data ? (
-        <div style={{ display: 'grid', gap: 18 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 14 }}>
-            <div className="summary-card"><div className="label">Total Energy</div><div className="value">{formatKpi(kpis.energy_kwh)}</div><div className="hint">{formatDelta(kpis.energy_kwh)}</div></div>
-            <div className="summary-card"><div className="label">Estimated Cost</div><div className="value">{formatKpi(kpis.cost)}</div><div className="hint">{formatDelta(kpis.cost)}</div></div>
-            <div className="summary-card"><div className="label">Peak Power</div><div className="value">{formatKpi(kpis.peak_power)}</div><div className="hint">{formatDelta(kpis.peak_power)}</div></div>
-            <div className="summary-card"><div className="label">Current Power</div><div className="value">{formatKpi(kpis.current_power)}</div><div className="hint">{kpis.current_power?.state || ''}</div></div>
-            <div className="summary-card"><div className="label">Renewable Share</div><div className="value">{formatKpi(kpis.renewable)}</div><div className="hint">{formatDelta(kpis.renewable)}</div></div>
+        <div style={{ display: 'grid', gap: 24 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 16 }}>
+            <div className="summary-card"><div className="label">Total energy</div><div className="value">{formatKpi(kpis.energy_kwh)}</div><div className="hint">{formatDelta(kpis.energy_kwh)}</div></div>
+            <div className="summary-card"><div className="label">Estimated cost</div><div className="value">{formatKpi(kpis.cost)}</div><div className="hint">{formatDelta(kpis.cost)}</div></div>
+            <div className="summary-card"><div className="label">Peak power</div><div className="value">{formatKpi(kpis.peak_power)}</div><div className="hint">{formatDelta(kpis.peak_power)}</div></div>
+            <div className="summary-card"><div className="label">Current power</div><div className="value">{formatKpi(kpis.current_power)}</div><div className="hint">{kpis.current_power?.state || ''}</div></div>
+            <div className="summary-card"><div className="label">Renewable share</div><div className="value">{formatKpi(kpis.renewable)}</div><div className="hint">{formatDelta(kpis.renewable)}</div></div>
           </div>
           <section className="card">
             <h2>Power consumption (current vs previous period · red dots = spikes &gt; μ + 2σ)</h2>
@@ -565,7 +581,7 @@ export default function DashboardsClient({ initialTab }: { initialTab?: string }
               height={210}
             />
           </section>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 18 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 24 }}>
             <section className="card">
               <h2>Daily energy (kWh)</h2>
               <VerticalBarChart items={(data.daily_kwh as Array<[string, number]>) || []} unit="kWh" color="#0f62fe" />
@@ -577,27 +593,27 @@ export default function DashboardsClient({ initialTab }: { initialTab?: string }
           </div>
         </div>
       ) : tab === 'environment' && data ? (
-        <div style={{ display: 'grid', gap: 18 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: 14 }}>
+        <div style={{ display: 'grid', gap: 24 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: 16 }}>
             <div className="summary-card">
-              <div className="label">Comfort Score</div>
+              <div className="label">Comfort score</div>
               <div className="value">{(data.comfort as { score: number | null })?.score ?? '—'}</div>
               <div className="hint">{(data.comfort as { label: string })?.label}</div>
             </div>
             <div className="summary-card">
-              <div className="label">CO₂ Above Warning</div>
+              <div className="label">CO₂ above warning</div>
               <div className="value">{data.minutes_co2_above_warning != null ? `${data.minutes_co2_above_warning} min` : '—'}</div>
               <div className="hint">Threshold: {thresholds?.co2?.warn ?? 1000} ppm</div>
             </div>
             {(['temperature', 'humidity', 'co2', 'pm25', 'lux'] as const).map(m => (
               <div key={m} className="summary-card">
-                <div className="label">{m.toUpperCase()}</div>
+                <div className="label">{metricLabel(m)}</div>
                 <div className="value">{formatKpi(kpis[m])}</div>
                 <div className="hint">{formatDelta(kpis[m])}</div>
               </div>
             ))}
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 18 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 24 }}>
             <section className="card">
               <h2>Temperature</h2>
               <LineChart points={((data.series as Record<string, Point[]>)?.temperature) || []} warn={thresholds?.temperature?.warn} crit={thresholds?.temperature?.crit} unit="°C" />
@@ -644,15 +660,15 @@ export default function DashboardsClient({ initialTab }: { initialTab?: string }
           </section>
         </div>
       ) : tab === 'occupancy' && data ? (
-        <div style={{ display: 'grid', gap: 18 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: 14 }}>
-            <div className="summary-card"><div className="label">Current Occupancy</div><div className="value">{formatKpi(kpis.current)}</div><div className="hint">{formatDelta(kpis.current)}</div></div>
-            <div className="summary-card"><div className="label">Peak Occupancy</div><div className="value">{formatKpi(kpis.peak)}</div></div>
-            <div className="summary-card"><div className="label">Period Average</div><div className="value">{formatKpi(kpis.average)}</div></div>
+        <div style={{ display: 'grid', gap: 24 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: 16 }}>
+            <div className="summary-card"><div className="label">Current occupancy</div><div className="value">{formatKpi(kpis.current)}</div><div className="hint">{formatDelta(kpis.current)}</div></div>
+            <div className="summary-card"><div className="label">Peak occupancy</div><div className="value">{formatKpi(kpis.peak)}</div></div>
+            <div className="summary-card"><div className="label">Period average</div><div className="value">{formatKpi(kpis.average)}</div></div>
             <div className="summary-card"><div className="label">Utilization</div><div className="value">{formatKpi(kpis.utilization)}</div><div className="hint">{formatDelta(kpis.utilization)}</div></div>
-            <div className="summary-card"><div className="label">Peak 2h Window</div><div className="value" style={{ fontSize: '1.1rem' }}>{formatKpi(kpis.peak_hours)}</div></div>
+            <div className="summary-card"><div className="label">Peak 2h window</div><div className="value" style={{ fontSize: 16 }}>{formatKpi(kpis.peak_hours)}</div></div>
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 18 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 24 }}>
             <section className="card">
               <h2>Occupancy trend</h2>
               <LineChart points={(data.series as Point[]) || []} unit="people" color="#8a3ffc" />
@@ -708,12 +724,12 @@ export default function DashboardsClient({ initialTab }: { initialTab?: string }
           </section>
         </div>
       ) : tab === 'safety' && data ? (
-        <div style={{ display: 'grid', gap: 18 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 14 }}>
+        <div style={{ display: 'grid', gap: 24 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 16 }}>
             {((data.cards as Array<{ key: string; label: string; state: string; value?: number; total?: number }>) || []).map(card => (
               <div key={card.key} className="summary-card">
                 <div className="label">{card.label}</div>
-                <div className="value" style={{ fontSize: '1.1rem' }}><span className={statePill(card.state)}>{card.state.replace('_', ' ')}</span></div>
+                <div className="value" style={{ fontSize: 16 }}><span className={statePill(card.state)}>{card.state.replace('_', ' ')}</span></div>
                 {card.total != null && <div className="hint">{card.value} of {card.total}</div>}
               </div>
             ))}
@@ -749,7 +765,7 @@ export default function DashboardsClient({ initialTab }: { initialTab?: string }
         <section className="card">
           <h2>Download analytics reports (PDF &amp; CSV)</h2>
           <p className="muted">Exports use the active site, building/floor/zone filters, and time window selected above.</p>
-          <div className="table-wrap" style={{ marginTop: 14 }}>
+          <div className="table-wrap" style={{ marginTop: 16 }}>
             <table>
               <thead><tr><th>Report</th><th>PDF</th><th>CSV</th></tr></thead>
               <tbody>

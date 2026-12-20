@@ -180,44 +180,7 @@ CREATE TABLE IF NOT EXISTS pulse.uplink_messages (
 );
 CREATE INDEX IF NOT EXISTS uplink_message_device_index ON pulse.uplink_messages (application_id, device_id, received_at);
 
--- Device library: hardware sensors, firmware drivers and sensor profiles.
-CREATE TABLE IF NOT EXISTS pulse.sensors (
-  id uuid NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
-  created_at timestamp with time zone NOT NULL,
-  updated_at timestamp with time zone NOT NULL,
-  sensor_id character varying(36) NOT NULL,
-  sensor_code character varying NOT NULL,
-  manufacturer character varying,
-  model character varying NOT NULL,
-  use_case character varying,
-  protocol character varying NOT NULL,
-  default_bus character varying,
-  default_address character varying,
-  datasheet_url character varying,
-  description text,
-  enabled boolean NOT NULL
-);
-CREATE UNIQUE INDEX IF NOT EXISTS sensor_id_index ON pulse.sensors (sensor_id);
-
-CREATE TABLE IF NOT EXISTS pulse.firmware_modules (
-  id uuid NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
-  created_at timestamp with time zone NOT NULL,
-  updated_at timestamp with time zone NOT NULL,
-  module_id character varying(36) NOT NULL,
-  module_key character varying NOT NULL,
-  display_name character varying NOT NULL,
-  driver_class character varying NOT NULL,
-  protocol character varying NOT NULL,
-  library_name character varying,
-  library_version character varying,
-  supported_board character varying NOT NULL,
-  min_firmware_version character varying,
-  source_file character varying,
-  notes text,
-  enabled boolean NOT NULL
-);
-CREATE UNIQUE INDEX IF NOT EXISTS firmware_module_id_index ON pulse.firmware_modules (module_id);
-
+-- Device library: sensor profiles.
 CREATE TABLE IF NOT EXISTS pulse.profiles (
   id uuid NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
   created_at timestamp with time zone NOT NULL,
@@ -236,7 +199,6 @@ CREATE TABLE IF NOT EXISTS pulse.profiles (
   uplink_interval_seconds integer NOT NULL,
   formatter_type character varying NOT NULL,
   formatter_parameter text NOT NULL,
-  tb_device_profile_name character varying,
   icon_type character varying NOT NULL,
   icon_color character varying,
   status character varying NOT NULL,
@@ -298,20 +260,6 @@ CREATE TABLE IF NOT EXISTS pulse.profile_rules (
   enabled boolean NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS profile_rule_index ON pulse.profile_rules (profile_id, rule_code);
-
-CREATE TABLE IF NOT EXISTS pulse.profile_sensors (
-  id uuid NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
-  created_at timestamp with time zone NOT NULL,
-  updated_at timestamp with time zone NOT NULL,
-  profile_id uuid NOT NULL,
-  sensor_id uuid NOT NULL,
-  firmware_module_id uuid,
-  role character varying NOT NULL,
-  required boolean NOT NULL,
-  configuration jsonb NOT NULL,
-  display_order integer NOT NULL
-);
-CREATE UNIQUE INDEX IF NOT EXISTS profile_sensor_index ON pulse.profile_sensors (profile_id, sensor_id, role);
 
 CREATE TABLE IF NOT EXISTS pulse.profile_versions (
   id uuid NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
@@ -404,24 +352,6 @@ CREATE TABLE IF NOT EXISTS pulse.alarm_rule_overrides (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS alarm_rule_override_index ON pulse.alarm_rule_overrides (application_id, device_id, rule_code);
 
-CREATE TABLE IF NOT EXISTS pulse.alarm_recipients (
-  id uuid NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
-  created_at timestamp with time zone NOT NULL,
-  updated_at timestamp with time zone NOT NULL,
-  email character varying NOT NULL,
-  enabled boolean NOT NULL
-);
-CREATE UNIQUE INDEX IF NOT EXISTS alarm_recipient_email_index ON pulse.alarm_recipients (email);
-
--- A single row: the alarm e-mail template.
-CREATE TABLE IF NOT EXISTS pulse.alarm_email_templates (
-  id uuid NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
-  created_at timestamp with time zone NOT NULL,
-  updated_at timestamp with time zone NOT NULL,
-  subject_template character varying NOT NULL,
-  body_template text NOT NULL
-);
-
 CREATE TABLE IF NOT EXISTS pulse.audit_events (
   id uuid NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
   created_at timestamp with time zone NOT NULL,
@@ -480,15 +410,6 @@ CREATE TABLE IF NOT EXISTS pulse.gateway_candidates (
   registration_error character varying
 );
 CREATE UNIQUE INDEX IF NOT EXISTS gateway_candidate_identity_index ON pulse.gateway_candidates (identity);
-
-CREATE TABLE IF NOT EXISTS pulse.gateway_journal_cursors (
-  id uuid NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
-  created_at timestamp with time zone NOT NULL,
-  updated_at timestamp with time zone NOT NULL,
-  boot_id character varying NOT NULL,
-  sequence bigint NOT NULL
-);
-CREATE UNIQUE INDEX IF NOT EXISTS gateway_journal_cursor_index ON pulse.gateway_journal_cursors (boot_id);
 
 -- Analytics dashboard settings (thresholds, electricity tariff, freshness, timezone).
 CREATE TABLE IF NOT EXISTS pulse.dashboard_settings (

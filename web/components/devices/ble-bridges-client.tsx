@@ -6,7 +6,17 @@ import { pulse, requestJson } from '@/lib/api-client';
 import { Icon } from '@/components/layout/icons';
 import { useSite } from '@/components/layout/site-context';
 import { listSiteDevices, type PulseEndDevice } from '@/components/premises/data';
-import { ConnectionPill, EmptyRow, Flash, Modal, PageHeader, type FlashMessage } from '@/components/ui/resource';
+import { Flash, Modal, PageHeader, type FlashMessage } from '@/components/ui/resource';
+import {
+  ConditionCell,
+  EmptyState,
+  FreshnessStamp,
+  LoadingState,
+  ResourceIdentity,
+  SignalStrip,
+  WorkflowProgress,
+  evaluateResourceStatus,
+} from '@/components/ui/pulse-inventory';
 
 type BleBridge = {
   device_id: string;
@@ -185,10 +195,10 @@ export default function BleBridgesClient() {
       )}
       <Flash message={flash} onDismiss={() => setFlash(null)} />
 
-      <section className="table-card">
-        <div className="table-card-header">
+      <section className="pi-inventory" style={{ marginBottom: 24 }}>
+        <div className="pi-inventory-header">
           <div>
-            <h2>Bridges</h2>
+            <h2>Intermediate gateways</h2>
             <p>Joined LoRaWAN nodes running the BLE gateway firmware.</p>
           </div>
           <div>
@@ -199,34 +209,58 @@ export default function BleBridgesClient() {
           </div>
         </div>
 
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Bridge</th>
-                <th>Status</th>
-                <th className="num">Linked sensors</th>
-                <th>
-                  <span className="sr-only">Actions</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody id="bleBridges">
-              {!state ? (
-                <EmptyRow colSpan={4}>Loading bridges…</EmptyRow>
-              ) : !bridges.length ? (
-                <EmptyRow colSpan={4}>No intermediate gateways yet. Enable a joined LilyGO node as a bridge.</EmptyRow>
-              ) : (
-                bridges.map(bridge => {
+        {!state ? (
+          <div style={{ padding: 16 }}>
+            <LoadingState label="Loading intermediate gateways" lines={3} />
+          </div>
+        ) : !bridges.length ? (
+          <div style={{ padding: 16 }}>
+            <EmptyState
+              icon="bluetooth"
+              title="No intermediate gateways yet"
+              description="Enable a joined LilyGO LoRaWAN node as an intermediate gateway to relay BLE sensors."
+              action={
+                <button type="button" className="primary small" disabled={busy} onClick={() => setDialog('bridge')}>
+                  Enable bridge
+                </button>
+              }
+            />
+          </div>
+        ) : (
+          <div className="table-wrap" style={{ border: 0, borderTop: '1px solid var(--border)' }}>
+            <table>
+              <thead>
+                <tr>
+                  <th>Bridge</th>
+                  <th>Condition</th>
+                  <th style={{ width: 112 }}>Signals</th>
+                  <th className="num">Linked sensors</th>
+                  <th>
+                    <span className="sr-only">Actions</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody id="bleBridges">
+                {bridges.map(bridge => {
                   const linked = sensors.filter(s => s.bridge_device_id === bridge.device_id).length;
+                  const status = evaluateResourceStatus({
+                    connectionState: bridge.connection_state,
+                    operatingLabel: linked > 0 ? `Relaying ${linked} BLE` : 'Standby',
+                  });
                   return (
                     <tr key={bridge.device_id}>
                       <td>
-                        <span className="cell-title">{bridge.label || bridge.device_id}</span>
-                        <span className="cell-sub">{bridge.dev_eui || bridge.device_id}</span>
+                        <ResourceIdentity
+                          name={bridge.label || bridge.device_id}
+                          technology="ble_bridge"
+                          identifier={bridge.dev_eui ? `eui-${bridge.dev_eui}` : bridge.device_id}
+                        />
                       </td>
                       <td>
-                        <ConnectionPill state={bridge.connection_state} />
+                        <ConditionCell status={status} />
+                      </td>
+                      <td>
+                        <SignalStrip signals={status.signals} />
                       </td>
                       <td className="num">{linked}</td>
                       <td>
@@ -252,188 +286,216 @@ export default function BleBridgesClient() {
                       </td>
                     </tr>
                   );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
       </section>
 
-      <section className="table-card">
-        <div className="table-card-header">
+      <section className="pi-inventory">
+        <div className="pi-inventory-header">
           <div>
             <h2>BLE sensors</h2>
             <p>
-              Authenticated sensors appear after their first forwarded sample. Place them in{' '}
-              <Link href="/premises">Premises</Link>; rename them or change profiles in{' '}
-              <Link href="/device-capabilities-manager">Devices</Link>.
+              Identity stays the same when a sensor moves to another intermediate gateway; only the route changes. Place them in{' '}
+              <Link href="/premises">Premises</Link>; manage profiles in{' '}
+              <Link href="/device-capabilities-manager">End devices</Link>.
             </p>
           </div>
           <div>
-            <button type="button" disabled={busy || !bridges.length} onClick={() => setDialog('sensor')}>
+            <button type="button" className="primary" disabled={busy || !bridges.length} onClick={() => setDialog('sensor')}>
               <Icon name="plus" />
               Register sensor
             </button>
           </div>
         </div>
 
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Sensor</th>
-                <th>Status</th>
-                <th>Mode</th>
-                <th>Route via</th>
-                <th className="num">BLE signal</th>
-                <th>Last sample</th>
-                <th>Reception</th>
-                <th>
-                  <span className="sr-only">Actions</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody id="bleSensors">
-              {!state ? (
-                <EmptyRow colSpan={8}>Loading sensors…</EmptyRow>
-              ) : !sensors.length ? (
-                <EmptyRow colSpan={8}>
-                  No BLE sensors yet. Power a configured sensor near an enabled bridge and wait for its next LoRaWAN uplink.
-                </EmptyRow>
-              ) : (
-                sensors.map(sensor => {
+        {!state ? (
+          <div style={{ padding: 16 }}>
+            <LoadingState label="Loading BLE sensors" lines={4} />
+          </div>
+        ) : !sensors.length ? (
+          <div style={{ padding: 16 }}>
+            <EmptyState
+              icon="bluetooth"
+              title="No BLE sensors yet"
+              description="Power a configured sensor near an enabled intermediate gateway and wait for its next LoRaWAN uplink."
+              action={
+                bridges.length > 0 ? (
+                  <button type="button" className="primary small" disabled={busy} onClick={() => setDialog('sensor')}>
+                    Register sensor
+                  </button>
+                ) : undefined
+              }
+            />
+          </div>
+        ) : (
+          <div className="table-wrap" style={{ border: 0, borderTop: '1px solid var(--border)' }}>
+            <table>
+              <thead>
+                <tr>
+                  <th>Sensor</th>
+                  <th>Condition</th>
+                  <th style={{ width: 112 }}>Signals</th>
+                  <th>Mode</th>
+                  <th>Route via</th>
+                  <th className="num">BLE signal</th>
+                  <th>Last sample</th>
+                  <th>Reception</th>
+                  <th>
+                    <span className="sr-only">Actions</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody id="bleSensors">
+                {sensors.map(sensor => {
                   const isTracker = sensor.role === 'ble_tracker';
+                  const status = evaluateResourceStatus({
+                    connectionState: sensor.connection_state,
+                    lastSeenAt: sensor.last_received_at,
+                    operatingLabel: sensor.enabled ? (isTracker ? 'Tracking' : 'Reporting') : 'Paused',
+                  });
                   return (
-                  <tr key={sensor.device_id}>
-                    <td>
-                      <Link className="cell-title" href={`/device-capabilities-manager?device_id=${encodeURIComponent(sensor.device_id)}`}>
-                        {sensor.label || sensor.device_id}
-                      </Link>
-                      <span className="cell-sub">{sensor.sensor_id}</span>
-                    </td>
-                    <td>
-                      <ConnectionPill state={sensor.connection_state} />
-                    </td>
-                    <td>
-                      <label className="ble-toggle">
-                        <input
-                          type="checkbox"
-                          checked={isTracker}
-                          disabled={busy}
-                          aria-label={`Indoor tracker mode for ${sensor.label || sensor.sensor_id}`}
-                          onChange={e =>
-                            void mutate(
-                              () =>
-                                requestJson(pulse('applications', siteId!, 'ble_sensors', sensor.device_id), {
-                                  method: 'PUT',
-                                  json: {
-                                    bridge_device_ids: { device_id: sensor.bridge_device_id },
-                                    enabled: sensor.enabled,
-                                    role: e.target.checked ? 'ble_tracker' : 'sensor',
-                                  },
-                                }),
-                              e.target.checked ? 'Switched to indoor tracker (RSSI).' : 'Switched to fixed BLE sensor.',
-                            )
+                    <tr key={sensor.device_id}>
+                      <td>
+                        <ResourceIdentity
+                          name={
+                            <Link href={`/device-capabilities-manager?device_id=${encodeURIComponent(sensor.device_id)}`}>
+                              {sensor.label || sensor.device_id}
+                            </Link>
                           }
+                          technology="ble"
+                          identifier={`ble-${sensor.sensor_id}`}
+                          via={isTracker ? 'All bridges (RSSI)' : bridgeName(sensor.bridge_device_id)}
                         />
-                        {isTracker ? 'Indoor tracker' : 'Fixed sensor'}
-                      </label>
-                      {isTracker && (
-                        <span className="cell-sub">
-                          {sensor.tracking_bridge_count > 0
-                            ? `${sensor.tracking_bridge_count} bridge(s) · ${sensor.tracking_confidence.replace('_', ' ')}`
-                            : 'Waiting for placed bridges'}
-                        </span>
-                      )}
-                    </td>
-                    <td>
-                      {isTracker ? (
-                        <span className="muted">All bridges (RSSI)</span>
-                      ) : (
-                        <select
-                          className="ble-route-select"
-                          aria-label={`Bridge for ${sensor.label || sensor.sensor_id}`}
-                          disabled={busy}
-                          value={sensor.bridge_device_id}
-                          onChange={e =>
-                            void mutate(
-                              () =>
-                                requestJson(pulse('applications', siteId!, 'ble_sensors', sensor.device_id), {
-                                  method: 'PUT',
-                                  json: { bridge_device_ids: { device_id: e.target.value }, enabled: sensor.enabled },
-                                }),
-                              `Route changed to ${bridgeName(e.target.value)}.`,
-                            )
-                          }
-                        >
-                          {bridges.map(bridge => (
-                            <option key={bridge.device_id} value={bridge.device_id}>
-                              {bridge.label || bridge.device_id}
-                            </option>
-                          ))}
-                        </select>
-                      )}
-                    </td>
-                    <td className="num">{sensor.last_rssi == null ? '—' : `${sensor.last_rssi} dBm`}</td>
-                    <td>
-                      {sensor.last_received_at ? (
-                        new Date(sensor.last_received_at.replace(' ', 'T') + 'Z').toLocaleString()
-                      ) : (
-                        <span className="muted">Waiting for first sample</span>
-                      )}
-                    </td>
-                    <td>
-                      <label className="ble-toggle">
-                        <input
-                          type="checkbox"
-                          checked={sensor.enabled}
-                          disabled={busy}
-                          aria-label={`Enable reception for ${sensor.label || sensor.sensor_id}`}
-                          onChange={e =>
-                            void mutate(
-                              () =>
-                                requestJson(pulse('applications', siteId!, 'ble_sensors', sensor.device_id), {
-                                  method: 'PUT',
-                                  json: { bridge_device_ids: { device_id: sensor.bridge_device_id }, enabled: e.target.checked },
-                                }),
-                              e.target.checked ? 'Reception enabled.' : 'Reception paused.',
-                            )
-                          }
-                        />
-                        {sensor.enabled ? 'On' : 'Paused'}
-                      </label>
-                    </td>
-                    <td>
-                      <div className="row-actions">
-                        <button
-                          type="button"
-                          className="danger"
-                          disabled={busy}
-                          onClick={() => {
-                            if (
-                              !window.confirm(
-                                `Remove ${sensor.label || sensor.sensor_id}? Its broadcasts are ignored until you register it again.`,
+                      </td>
+                      <td>
+                        <ConditionCell status={status} />
+                      </td>
+                      <td>
+                        <SignalStrip signals={status.signals} />
+                      </td>
+                      <td>
+                        <label className="ble-toggle">
+                          <input
+                            type="checkbox"
+                            checked={isTracker}
+                            disabled={busy}
+                            aria-label={`Indoor tracker mode for ${sensor.label || sensor.sensor_id}`}
+                            onChange={e =>
+                              void mutate(
+                                () =>
+                                  requestJson(pulse('applications', siteId!, 'ble_sensors', sensor.device_id), {
+                                    method: 'PUT',
+                                    json: {
+                                      bridge_device_ids: { device_id: sensor.bridge_device_id },
+                                      enabled: sensor.enabled,
+                                      role: e.target.checked ? 'ble_tracker' : 'sensor',
+                                    },
+                                  }),
+                                e.target.checked ? 'Switched to indoor tracker (RSSI).' : 'Switched to fixed BLE sensor.',
                               )
-                            ) {
-                              return;
                             }
-                            void mutate(
-                              () => requestJson(pulse('applications', siteId!, 'devices', sensor.device_id), { method: 'DELETE' }),
-                              'BLE sensor removed.',
-                            );
-                          }}
-                        >
-                          Remove
-                        </button>
-                      </div>
-                    </td>
+                          />
+                          {isTracker ? 'Indoor tracker' : 'Fixed sensor'}
+                        </label>
+                        {isTracker && (
+                          <span className="cell-sub">
+                            {sensor.tracking_bridge_count > 0
+                              ? `${sensor.tracking_bridge_count} bridge(s) · ${sensor.tracking_confidence.replace('_', ' ')}`
+                              : 'Waiting for placed bridges'}
+                          </span>
+                        )}
+                      </td>
+                      <td>
+                        {isTracker ? (
+                          <span className="muted">All bridges (RSSI)</span>
+                        ) : (
+                          <select
+                            className="ble-route-select"
+                            aria-label={`Bridge for ${sensor.label || sensor.sensor_id}`}
+                            disabled={busy}
+                            value={sensor.bridge_device_id}
+                            onChange={e =>
+                              void mutate(
+                                () =>
+                                  requestJson(pulse('applications', siteId!, 'ble_sensors', sensor.device_id), {
+                                    method: 'PUT',
+                                    json: { bridge_device_ids: { device_id: e.target.value }, enabled: sensor.enabled },
+                                  }),
+                                `Route changed to ${bridgeName(e.target.value)}.`,
+                              )
+                            }
+                          >
+                            {bridges.map(bridge => (
+                              <option key={bridge.device_id} value={bridge.device_id}>
+                                {bridge.label || bridge.device_id}
+                              </option>
+                            ))}
+                          </select>
+                        )}
+                      </td>
+                      <td className="num">{sensor.last_rssi == null ? '—' : `${sensor.last_rssi} dBm`}</td>
+                      <td>
+                        <FreshnessStamp
+                          freshness={status.freshness}
+                          lastSeenAt={sensor.last_received_at}
+                          reason="Waiting for first sample"
+                        />
+                      </td>
+                      <td>
+                        <label className="ble-toggle">
+                          <input
+                            type="checkbox"
+                            checked={sensor.enabled}
+                            disabled={busy}
+                            aria-label={`Enable reception for ${sensor.label || sensor.sensor_id}`}
+                            onChange={e =>
+                              void mutate(
+                                () =>
+                                  requestJson(pulse('applications', siteId!, 'ble_sensors', sensor.device_id), {
+                                    method: 'PUT',
+                                    json: { bridge_device_ids: { device_id: sensor.bridge_device_id }, enabled: e.target.checked },
+                                  }),
+                                e.target.checked ? 'Reception enabled.' : 'Reception paused.',
+                              )
+                            }
+                          />
+                          {sensor.enabled ? 'On' : 'Paused'}
+                        </label>
+                      </td>
+                      <td>
+                        <div className="row-actions">
+                          <button
+                            type="button"
+                            className="danger"
+                            disabled={busy}
+                            onClick={() => {
+                              if (
+                                !window.confirm(
+                                  `Remove ${sensor.label || sensor.sensor_id}? Its broadcasts are ignored until you register it again.`,
+                                )
+                              ) {
+                                return;
+                              }
+                              void mutate(
+                                () => requestJson(pulse('applications', siteId!, 'devices', sensor.device_id), { method: 'DELETE' }),
+                                'BLE sensor removed.',
+                              );
+                            }}
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      </td>
                     </tr>
                   );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
       </section>
 
       {dialog === 'bridge' && (
@@ -470,6 +532,7 @@ export default function BleBridgesClient() {
 
       {dialog === 'sensor' && (
         <Modal
+          wide
           title="Register a BLE sensor"
           description="Optional: name a sensor before installation. Authenticated sensors otherwise register themselves."
           onClose={() => !busy && setDialog(null)}
@@ -484,6 +547,15 @@ export default function BleBridgesClient() {
             </>
           }
         >
+          <WorkflowProgress
+            steps={[
+              { id: 'gw', label: 'Gateway', status: selectedBridge ? 'complete' : 'current' },
+              { id: 'disc', label: 'Discover', status: selectedBridge ? 'complete' : 'upcoming' },
+              { id: 'id', label: 'Identify & name', status: selectedBridge ? 'current' : 'upcoming' },
+              { id: 'place', label: 'Place', status: 'upcoming' },
+              { id: 'prov', label: 'Provision', status: 'upcoming' },
+            ]}
+          />
           <form id="sensorForm" onSubmit={e => void registerSensor(e)}>
             <label className="form-field">
               Bridge

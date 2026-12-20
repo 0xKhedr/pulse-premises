@@ -1,3 +1,5 @@
+import type { GatewaySummary } from './gateway-summary-data';
+
 export type PortfolioSummary = {
   buildings: number;
   sites: number;
@@ -12,10 +14,5 @@ export type PortfolioSummary = {
     never_connected: number;
     active_alarms: number;
   };
-  gateways: {
-    total: number;
-    online: number;
-    offline: number;
-    errors: number;
-  };
+  gateways: GatewaySummary | null;
 };

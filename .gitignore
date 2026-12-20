@@ -21,7 +21,6 @@ Thumbs.db
 .env
 .env.*
 !.env.example
-deploy/stack/
 firmware/lorawan_credentials.h
 firmware/lilygo_cayenne_lpp_node/lorawan_credentials.h
 firmware/lilygo_environment_lpp_node/lorawan_credentials.h
@@ -57,4 +56,3 @@ web/.npm-cache/
 web/*.tsbuildinfo
 web/data/
 web/uploads/
-deploy/state/

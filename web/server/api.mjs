@@ -38,7 +38,7 @@ function add(method, path, handler, { public: isPublic = false } = {}) {
 for (const register of [premisesRoutes, endDeviceRoutes, gatewayRoutes, profileRoutes, alarmRoutes, uplinkRoutes, enrollmentRoutes, bleRoutes, bleControlRoutes, eventRoutes, dashboardRoutes, assistantRoutes]) register(add);
 
 // Path parameters holding TTS-style identifiers are validated here, once.
-const IDENTIFIERS = new Set(['application_id', 'building_id', 'floor_id', 'zone_id', 'asset_id', 'device_id', 'gateway_id', 'profile_id', 'sensor_id', 'module_id']);
+const IDENTIFIERS = new Set(['application_id', 'building_id', 'floor_id', 'zone_id', 'asset_id', 'device_id', 'gateway_id', 'profile_id']);
 const MAX_BODY = 32 * 1024 * 1024;
 
 function sameOrigin(request) {

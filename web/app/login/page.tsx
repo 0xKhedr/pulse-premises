@@ -4,7 +4,7 @@ import { currentUser } from '@/lib/auth';
 import LoginForm from '@/components/auth/login-form';
 
 export const dynamic = 'force-dynamic';
-export const metadata: Metadata = { title: 'Sign in | Smart Building' };
+export const metadata: Metadata = { title: 'Sign in | Pulse Premises' };
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string; error?: string }> }) {
   const { next, error } = await searchParams;

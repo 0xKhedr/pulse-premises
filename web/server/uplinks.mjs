@@ -3,13 +3,12 @@ import { audit } from './audit.mjs';
 import { env, flag, integer } from './config.mjs';
 import { insert, one, pick, query, transaction, update } from './db.mjs';
 import { ApiError, check } from './errors.mjs';
-import { evaluateAlarms, evaluateHealth, publishAlarm, refreshAlarmState, sendAlarmEmail } from './alarms.mjs';
+import { evaluateAlarms, evaluateHealth, publishAlarm, refreshAlarmState } from './alarms.mjs';
 import { routeBleSample, requireBridge } from './ble.mjs';
 import { routeBleAcknowledgment } from './ble-control.mjs';
 import { applyProfile, createDeviceRow, defaultProfile, deviceRow } from './end-devices.mjs';
 import { deviceIds, publish } from './events.mjs';
 import { sanitizeLabel } from './identity.mjs';
-import { syncThingsBoard } from './integrations.mjs';
 import { profileDetail } from './profiles.mjs';
 import { enc, tts } from './tts.mjs';
 
@@ -194,11 +193,6 @@ export async function ingestUplink(envelope) {
   });
   for (const alarm of raised) publishAlarm('pulse.alarm.raise', alarm);
   publish('pulse.end_device.telemetry', deviceIds(applicationId, row.device_id), { telemetry, received_at: receivedAt });
-  // Optional external systems cannot roll back an already recorded sample.
-  const place = await one(`SELECT b.name AS building, f.name AS floor, z.name AS zone, a.name AS asset FROM pulse.end_devices d
-    LEFT JOIN pulse.buildings b ON b.id=d.building_id LEFT JOIN pulse.floors f ON f.id=d.floor_id LEFT JOIN pulse.zones z ON z.id=d.zone_id LEFT JOIN pulse.assets a ON a.id=d.asset_id WHERE d.id=$1`, [row.id]);
-  void syncThingsBoard(row, telemetry, profile, place).catch(() => {});
-  void sendAlarmEmail(row, raised, telemetry, place).catch(() => {});
 }
 
 export function uplinkRoutes(add) {

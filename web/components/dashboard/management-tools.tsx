@@ -15,9 +15,9 @@ const TOOL_GROUPS = NAV_SECTIONS.filter(section => section.title !== 'Operate').
 }));
 
 const QUICK_OPERATIONS = [
-  ['/monitor', 'Monitor the site'],
+  ['/premises', 'Open premises'],
   ['/device-capabilities-manager', 'Manage devices'],
-  ['/premises', 'Edit premises'],
+  ['/dashboards', 'View statistics'],
 ];
 
 export function ManagementTools() {

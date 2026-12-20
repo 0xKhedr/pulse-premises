@@ -16,6 +16,7 @@ const { estimatePosition, rssiToDistance } = await import('../server/tracking.mj
 const { pickMetric, computeKpi, comfortScore, thresholdStatus, rateAt, linearRegression, resolveRange, DEFAULT_SETTINGS } = await import('../server/dashboards.mjs');
 const { renderSimplePdf } = await import('../server/pdf.mjs');
 const { answerQuestion, suggestionsFor } = await import('../server/assistant.mjs');
+const { parseGatewayFailure } = await import('../server/gateways.mjs');
 
 test('LoRaWAN identity derivation, MAC recovery, AES-CMAC and Join-Request parsing', () => {
   const mac = 'AA:BB:CC:DD:EE:FF';
@@ -291,4 +292,33 @@ test('building assistant handles navigation, page help, guide search and suggest
   const help = await answerQuestion({}, { message: 'what can I do on this page?', page: '/admin/ble-bridges' });
   assert.equal(help.kind, 'knowledge');
   assert.match(help.reply, /RSSI|tracker/i);
+});
+
+test('gateway failure parser extracts UDP and Basics Station rejection details', () => {
+  const udp = parseGatewayFailure({
+    namespace: 'gatewayserver/io/udp',
+    error: 'error:pkg/identityserver/store:gateway_not_found',
+    gateway_eui: 'aa-bb-cc-dd-ee-ff-00-11',
+    remote_addr: '192.168.1.50:43210',
+  });
+  assert.deepEqual(udp, {
+    identity: 'eui:AABBCCDDEEFF0011',
+    eui: 'AABBCCDDEEFF0011',
+    observed_gateway_id: null,
+    protocol: 'udp',
+    source_ip: '192.168.1.50',
+    reason: 'Gateway is not registered in TTS',
+  });
+
+  const bs = parseGatewayFailure({
+    namespace: 'gatewayserver/io/semtechws',
+    'http.path': '/traffic/eui-1122334455667788',
+    'http.remote_addr': '10.0.0.9:55100',
+    error: 'unauthenticated',
+  });
+  assert.equal(bs.protocol, 'basic_station');
+  assert.equal(bs.eui, '1122334455667788');
+  assert.equal(bs.source_ip, '10.0.0.9');
+
+  assert.equal(parseGatewayFailure({ namespace: 'gatewayserver/io/udp', msg: 'connected' }), null);
 });

@@ -4,7 +4,7 @@ import Workspace from '@/components/layout/workspace';
 import AuditLogClient from '@/components/admin/audit-log-client';
 
 export const dynamic = 'force-dynamic';
-export const metadata: Metadata = { title: 'Audit log | Smart Building' };
+export const metadata: Metadata = { title: 'Audit log | Pulse Premises' };
 
 export default async function AuditLogPage() {
   const user = await requireUser('/admin/audit-log');

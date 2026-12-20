@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<meta name="design_doc_mode" content="canvas">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@300;400;600&display=swap" rel="stylesheet">
+<script src="./carbon-icon.js"></script>
+<style>
+:root,[data-theme="white"]{--bg:#ffffff;--layer:#f4f4f4;--layer2:#ffffff;--layer-hover:#e8e8e8;--accent:#e0e0e0;--field:#f4f4f4;--border:#e0e0e0;--border-strong:#8d8d8d;--text:#161616;--text2:#525252;--helper:#6f6f6f;--disabled:#a8a8a8;--interactive:#0f62fe;--link:#0f62fe;--focus:#0f62fe;--err:#da1e28;--ok:#24a148;--warn:#f1c21b;--caution:#ff832b;--info:#0043ce;--neutral:#8d8d8d;--g-bg:#e0e0e0;--g-fg:#161616;--r-bg:#ffd7d9;--r-fg:#a2191f;--gr-bg:#a7f0ba;--gr-fg:#0e6027;--b-bg:#d0e2ff;--b-fg:#0043ce;--p-bg:#e8daff;--p-fg:#6929c4;--o-bg:#ffd9be;--o-fg:#8a3800;--t-bg:#9ef0f0;--t-fg:#005d5d;--n-err:#fff1f1;--n-warn:#fcf4d6;--n-info:#edf5ff;--n-ok:#defbe6;--skel:#e8e8e8;--skel2:#c6c6c6;--sel:#e0e0e0;--hi:#d0e2ff;--btn2:#393939;--shell:#161616}
+[data-theme="g100"]{--bg:#161616;--layer:#262626;--layer2:#393939;--layer-hover:#333333;--accent:#393939;--field:#262626;--border:#393939;--border-strong:#6f6f6f;--text:#f4f4f4;--text2:#c6c6c6;--helper:#a8a8a8;--disabled:#6f6f6f;--interactive:#4589ff;--link:#78a9ff;--focus:#ffffff;--err:#fa4d56;--ok:#42be65;--warn:#f1c21b;--caution:#ff832b;--info:#4589ff;--neutral:#8d8d8d;--g-bg:#525252;--g-fg:#e0e0e0;--r-bg:#a2191f;--r-fg:#ffd7d9;--gr-bg:#0e6027;--gr-fg:#a7f0ba;--b-bg:#0043ce;--b-fg:#d0e2ff;--p-bg:#6929c4;--p-fg:#e8daff;--o-bg:#8a3800;--o-fg:#ffd9be;--t-bg:#005d5d;--t-fg:#9ef0f0;--n-err:#2c2324;--n-warn:#2c2a20;--n-info:#1f2533;--n-ok:#1f2a23;--skel:#333333;--skel2:#525252;--sel:#393939;--hi:#002d9c;--btn2:#6f6f6f;--shell:#161616}
+body{margin:0;background:#a8a8a8;font-family:'IBM Plex Sans',system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:var(--link,#0f62fe);text-decoration:none}a:hover{text-decoration:underline}
+@keyframes skel{0%{opacity:.6}50%{opacity:1}100%{opacity:.6}}
+</style>
+</helmet>
+
+<section data-theme="{{ theme }}" data-screen-label="00 Intro" style="background:var(--bg);color:var(--text);width:1600px;box-sizing:border-box;padding:48px;display:flex;flex-direction:column;gap:24px;font-family:'IBM Plex Sans',sans-serif">
+  <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:32px">
+    <div style="display:flex;flex-direction:column;gap:8px;max-width:880px">
+      <div style="font-size:12px;letter-spacing:.32px;color:var(--text2)">Pulse Premises · Visual component plan · Part 1 of 2</div>
+      <div style="font-size:42px;line-height:50px;font-weight:300">Component inventory</div>
+      <div style="font-size:16px;line-height:24px;color:var(--text2);text-wrap:pretty">Shared visual components for the Pulse frontend, built on Carbon (white and g100 themes). Status language, command tracking and spatial layout are shown as options to choose from. Everything else is a single proposed direction. All resource names and values are demonstration data.</div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:8px;align-items:flex-end">
+      <div style="font-size:12px;letter-spacing:.32px;color:var(--text2)">Theme</div>
+      <div style="display:flex;border:1px solid var(--border-strong)">
+        <button onClick="{{ setWhite }}" style="height:40px;padding:0 16px;border:none;font:inherit;font-size:14px;cursor:pointer;background:{{ whiteBg }};color:{{ whiteFg }}">White</button>
+        <button onClick="{{ setDark }}" style="height:40px;padding:0 16px;border:none;font:inherit;font-size:14px;cursor:pointer;background:{{ darkBg }};color:{{ darkFg }}">Gray 100</button>
+      </div>
+    </div>
+  </div>
+  <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:var(--border);border:1px solid var(--border)">
+    <a href="#status" style="background:var(--layer);padding:16px;display:flex;flex-direction:column;gap:4px;color:var(--text)"><span style="font-size:14px;font-weight:600">1 · Status language</span><span style="font-size:14px;color:var(--text2)">Options <span style="color:var(--link)">1a</span> <span style="color:var(--link)">1b</span> <span style="color:var(--link)">1c</span></span></a>
+    <a href="#matrix" style="background:var(--layer);padding:16px;display:flex;flex-direction:column;gap:4px;color:var(--text)"><span style="font-size:14px;font-weight:600">2 · Status matrix</span><span style="font-size:14px;color:var(--text2)">Every dimension and value, plus combinations</span></a>
+    <a href="#command" style="background:var(--layer);padding:16px;display:flex;flex-direction:column;gap:4px;color:var(--text)"><span style="font-size:14px;font-weight:600">3 · Command tracking</span><span style="font-size:14px;color:var(--text2)">Options <span style="color:var(--link)">1d</span> <span style="color:var(--link)">1e</span> <span style="color:var(--link)">1f</span></span></a>
+    <a href="#components" style="background:var(--layer);padding:16px;display:flex;flex-direction:column;gap:4px;color:var(--text)"><span style="font-size:14px;font-weight:600">4 · Shared components</span><span style="font-size:14px;color:var(--text2)">Identity, tables, panels, workflows, states</span></a>
+  </div>
+  <div style="display:flex;gap:48px;flex-wrap:wrap">
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <div style="font-size:14px;font-weight:600">Type · IBM Plex Sans / Mono</div>
+      <div style="display:flex;flex-direction:column;gap:6px">
+        <div style="font-size:28px;line-height:36px">Heading 04 · 28/36</div>
+        <div style="font-size:20px;line-height:28px">Heading 03 · 20/28</div>
+        <div style="font-size:14px;line-height:18px;font-weight:600;letter-spacing:.16px">Heading compact 01 · 14/18 semibold</div>
+        <div style="font-size:14px;line-height:20px;letter-spacing:.16px">Body 01 · 14/20</div>
+        <div style="font-size:12px;line-height:16px;letter-spacing:.32px;color:var(--text2)">Label 01 · 12/16</div>
+        <div style="font-family:'IBM Plex Mono',monospace;font-size:12px;line-height:16px;letter-spacing:.32px;color:var(--text2)">eui-70b3d57ed005a1f2 · Code 01 (identifiers on demand)</div>
+      </div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <div style="font-size:14px;font-weight:600">Support colors (status only)</div>
+      <div style="display:grid;grid-template-columns:repeat(6,96px);gap:8px">
+        <div style="display:flex;flex-direction:column;gap:6px"><div style="height:40px;background:var(--ok)"></div><span style="font-size:12px;color:var(--text2)">Success</span></div>
+        <div style="display:flex;flex-direction:column;gap:6px"><div style="height:40px;background:var(--warn)"></div><span style="font-size:12px;color:var(--text2)">Warning</span></div>
+        <div style="display:flex;flex-direction:column;gap:6px"><div style="height:40px;background:var(--caution)"></div><span style="font-size:12px;color:var(--text2)">Caution</span></div>
+        <div style="display:flex;flex-direction:column;gap:6px"><div style="height:40px;background:var(--err)"></div><span style="font-size:12px;color:var(--text2)">Error</span></div>
+        <div style="display:flex;flex-direction:column;gap:6px"><div style="height:40px;background:var(--info)"></div><span style="font-size:12px;color:var(--text2)">In progress</span></div>
+        <div style="display:flex;flex-direction:column;gap:6px"><div style="height:40px;background:var(--neutral)"></div><span style="font-size:12px;color:var(--text2)">Unknown / none</span></div>
+      </div>
+      <div style="font-size:12px;line-height:16px;color:var(--text2);max-width:640px">Color always comes with a distinct icon shape and a text label. Healthy things stay quiet; color is used for exceptions.</div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <div style="font-size:14px;font-weight:600">Technology tags</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;max-width:360px">
+        <span style="display:inline-flex;align-items:center;height:24px;padding:0 8px;border-radius:24px;font-size:12px;letter-spacing:.32px;background:var(--b-bg);color:var(--b-fg)">LoRaWAN</span>
+        <span style="display:inline-flex;align-items:center;height:24px;padding:0 8px;border-radius:24px;font-size:12px;letter-spacing:.32px;background:var(--p-bg);color:var(--p-fg)">BLE</span>
+        <span style="display:inline-flex;align-items:center;height:24px;padding:0 8px;border-radius:24px;font-size:12px;letter-spacing:.32px;background:var(--t-bg);color:var(--t-fg)">Intermediate gateway</span>
+        <span style="display:inline-flex;align-items:center;height:24px;padding:0 8px;border-radius:24px;font-size:12px;letter-spacing:.32px;background:var(--g-bg);color:var(--g-fg)">Physical gateway</span>
+      </div>
+      <div style="font-size:12px;line-height:16px;color:var(--text2);max-width:360px">Tags identify a resource's type and transport, never its status, so they don't compete with status colors.</div>
+    </div>
+  </div>
+</section>
+
+<section id="status" data-theme="{{ theme }}" data-screen-label="01 Status language" style="background:var(--bg);color:var(--text);width:1600px;box-sizing:border-box;padding:48px;display:flex;flex-direction:column;gap:24px">
+  <div style="display:flex;flex-direction:column;gap:8px;max-width:960px">
+    <div style="font-size:28px;line-height:36px">1 · Status language</div>
+    <div style="font-size:14px;line-height:20px;color:var(--text2);text-wrap:pretty">Three ways to show the five status dimensions (connectivity, freshness, health, operating state and command status) in inventories. All three use the same five resources.</div>
+  </div>
+  <div style="display:flex;gap:24px;align-items:flex-start">
+
+    <div id="1a" style="flex:1;min-width:0;display:flex;flex-direction:column;gap:12px">
+      <div style="display:flex;align-items:center;gap:12px"><span style="display:inline-flex;align-items:center;justify-content:center;height:24px;min-width:32px;padding:0 8px;background:var(--interactive);color:#fff;font-size:12px;font-weight:600">1a</span><span style="font-size:16px;font-weight:600">Dimension columns</span></div>
+      <div style="font-size:14px;line-height:20px;color:var(--text2);min-height:60px">Each dimension gets its own column, so nothing is merged. Best for engineers. Wide, and harder to take in at a glance.</div>
+      <div style="border:1px solid var(--border)">
+        <div style="display:grid;grid-template-columns:1.5fr 1fr 1fr 1fr 1.1fr;background:var(--accent);font-size:14px;font-weight:600;height:48px;align-items:center;padding:0 16px;gap:12px"><span>Resource</span><span>Connectivity</span><span>Data</span><span>Health</span><span>State</span></div>
+        <div style="display:grid;grid-template-columns:1.5fr 1fr 1fr 1fr 1.1fr;background:var(--layer);font-size:13px;min-height:56px;align-items:center;padding:0 16px;gap:12px;border-bottom:1px solid var(--border)"><span style="display:flex;flex-direction:column"><span style="font-size:14px">Feed pump P-101</span><span style="font-size:12px;color:var(--text2)">Pump House</span></span><span style="display:flex;gap:6px;align-items:center"><cb-icon name="connection-signal" style="color:var(--ok)"></cb-icon>Online</span><span style="display:flex;gap:6px;align-items:center"><cb-icon name="checkmark-outline" style="color:var(--ok)"></cb-icon>Current</span><span style="display:flex;gap:6px;align-items:center"><cb-icon name="checkmark-filled" style="color:var(--ok)"></cb-icon>Normal</span><span>Running</span></div>
+        <div style="display:grid;grid-template-columns:1.5fr 1fr 1fr 1fr 1.1fr;background:var(--layer);font-size:13px;min-height:56px;align-items:center;padding:0 16px;gap:12px;border-bottom:1px solid var(--border)"><span style="display:flex;flex-direction:column"><span style="font-size:14px">Cold room T-14</span><span style="font-size:12px;color:var(--text2)">Assembly Hall</span></span><span style="display:flex;gap:6px;align-items:center"><cb-icon name="connection-signal" style="color:var(--ok)"></cb-icon>Online</span><span style="display:flex;gap:6px;align-items:center"><cb-icon name="time" style="color:var(--caution)"></cb-icon>Stale 42m</span><span style="display:flex;gap:6px;align-items:center"><cb-icon name="warning-alt-filled" style="color:var(--warn)"></cb-icon>Warning</span><span style="color:var(--text2)">—</span></div>
+        <div style="display:grid;grid-template-columns:1.5fr 1fr 1fr 1fr 1.1fr;background:var(--layer);font-size:13px;min-height:56px;align-items:center;padding:0 16px;gap:12px;border-bottom:1px solid var(--border)"><span style="display:flex;flex-direction:column"><span style="font-size:14px">Drain valve V-12</span><span style="font-size:12px;color:var(--text2)">Pump House</span></span><span style="display:flex;gap:6px;align-items:center"><cb-icon name="connection-signal" style="color:var(--ok)"></cb-icon>Online</span><span style="display:flex;gap:6px;align-items:center"><cb-icon name="checkmark-outline" style="color:var(--ok)"></cb-icon>Current</span><span style="display:flex;gap:6px;align-items:center"><cb-icon name="checkmark-filled" style="color:var(--ok)"></cb-icon>Normal</span><span style="display:flex;gap:6px;align-items:center"><cb-icon name="pending-filled" style="color:var(--info)"></cb-icon>Closed → Open</span></div>
+        <div style="display:grid;grid-template-columns:1.5fr 1fr 1fr 1fr 1.1fr;background:var(--layer);font-size:13px;min-height:56px;align-items:center;padding:0 16px;gap:12px;border-bottom:1px solid var(--border)"><span style="display:flex;flex-direction:column"><span style="font-size:14px">Energy meter E-02</span><span style="font-size:12px;color:var(--text2)">Assembly Hall</span></span><span style="display:flex;gap:6px;align-items:center"><cb-icon name="connection-signal-off" style="color:var(--err)"></cb-icon>Offline 3h</span><span style="display:flex;gap:6px;align-items:center"><cb-icon name="misuse-outline" style="color:var(--neutral)"></cb-icon>Unavailable</span><span style="display:flex;gap:6px;align-items:center"><cb-icon name="unknown-filled" style="color:var(--neutral)"></cb-icon>Unknown</span><span style="color:var(--text2)">Unknown</span></div>
+        <div style="display:grid;grid-template-columns:1.5fr 1fr 1fr 1fr 1.1fr;background:var(--layer);font-size:13px;min-height:56px;align-items:center;padding:0 16px;gap:12px"><span style="display:flex;flex-direction:column"><span style="font-size:14px">Door contact D-07</span><span style="font-size:12px;color:var(--text2)">Assembly Hall</span></span><span style="display:flex;gap:6px;align-items:center"><cb-icon name="circle-dash" style="color:var(--neutral)"></cb-icon>Never seen</span><span style="display:flex;gap:6px;align-items:center;color:var(--text2)">—</span><span style="display:flex;gap:6px;align-items:center"><cb-icon name="unknown-filled" style="color:var(--neutral)"></cb-icon>Unknown</span><span style="color:var(--text2)">—</span></div>
+      </div>
+    </div>
+
+    <div id="1b" style="flex:1;min-width:0;display:flex;flex-direction:column;gap:12px">
+      <div style="display:flex;align-items:center;gap:12px"><span style="display:inline-flex;align-items:center;justify-content:center;height:24px;min-width:32px;padding:0 8px;background:var(--interactive);color:#fff;font-size:12px;font-weight:600">1b</span><span style="font-size:16px;font-weight:600">Condition first</span></div>
+      <div style="font-size:14px;line-height:20px;color:var(--text2);min-height:60px">A plain-language condition sentence is shown first, followed by a compact signal strip (connectivity · data · health · state). Hovering a signal explains it. Suits both technical and non-technical users.</div>
+      <div style="border:1px solid var(--border)">
+        <div style="display:grid;grid-template-columns:1.3fr 2fr 112px;background:var(--accent);font-size:14px;font-weight:600;height:48px;align-items:center;padding:0 16px;gap:12px"><span>Resource</span><span>Condition</span><span>Signals</span></div>
+        <div style="display:grid;grid-template-columns:1.3fr 2fr 112px;background:var(--layer);min-height:56px;align-items:center;padding:0 16px;gap:12px;border-bottom:1px solid var(--border)"><span style="display:flex;flex-direction:column"><span style="font-size:14px">Feed pump P-101</span><span style="font-size:12px;color:var(--text2)">Pump House</span></span><span style="display:flex;flex-direction:column"><span style="font-size:14px">Running normally</span><span style="font-size:12px;color:var(--text2)">Updated 1 min ago</span></span><span style="display:flex;gap:8px"><cb-icon name="connection-signal" style="color:var(--ok)"></cb-icon><cb-icon name="checkmark-outline" style="color:var(--ok)"></cb-icon><cb-icon name="checkmark-filled" style="color:var(--ok)"></cb-icon><cb-icon name="circle-filled" style="color:var(--text2)"></cb-icon></span></div>
+        <div style="display:grid;grid-template-columns:1.3fr 2fr 112px;background:var(--layer);min-height:56px;align-items:center;padding:0 16px;gap:12px;border-bottom:1px solid var(--border)"><span style="display:flex;flex-direction:column"><span style="font-size:14px">Cold room T-14</span><span style="font-size:12px;color:var(--text2)">Assembly Hall</span></span><span style="display:flex;gap:8px;align-items:flex-start"><cb-icon name="warning-alt-filled" style="color:var(--warn);margin-top:2px"></cb-icon><span style="display:flex;flex-direction:column"><span style="font-size:14px;font-weight:600">Temperature above limit (9.4 °C &gt; 8.0 °C)</span><span style="font-size:12px;color:var(--text2)">Last reading 42 min old — newer data may differ</span></span></span><span style="display:flex;gap:8px"><cb-icon name="connection-signal" style="color:var(--ok)"></cb-icon><cb-icon name="time" style="color:var(--caution)"></cb-icon><cb-icon name="warning-alt-filled" style="color:var(--warn)"></cb-icon><cb-icon name="circle-dash" style="color:var(--neutral)"></cb-icon></span></div>
+        <div style="display:grid;grid-template-columns:1.3fr 2fr 112px;background:var(--layer);min-height:56px;align-items:center;padding:0 16px;gap:12px;border-bottom:1px solid var(--border)"><span style="display:flex;flex-direction:column"><span style="font-size:14px">Drain valve V-12</span><span style="font-size:12px;color:var(--text2)">Pump House</span></span><span style="display:flex;gap:8px;align-items:flex-start"><cb-icon name="pending-filled" style="color:var(--info);margin-top:2px"></cb-icon><span style="display:flex;flex-direction:column"><span style="font-size:14px">Open requested · still reported Closed</span><span style="font-size:12px;color:var(--text2)">Awaiting device report</span></span></span><span style="display:flex;gap:8px"><cb-icon name="connection-signal" style="color:var(--ok)"></cb-icon><cb-icon name="checkmark-outline" style="color:var(--ok)"></cb-icon><cb-icon name="checkmark-filled" style="color:var(--ok)"></cb-icon><cb-icon name="pending-filled" style="color:var(--info)"></cb-icon></span></div>
+        <div style="display:grid;grid-template-columns:1.3fr 2fr 112px;background:var(--layer);min-height:56px;align-items:center;padding:0 16px;gap:12px;border-bottom:1px solid var(--border)"><span style="display:flex;flex-direction:column"><span style="font-size:14px">Energy meter E-02</span><span style="font-size:12px;color:var(--text2)">Assembly Hall</span></span><span style="display:flex;gap:8px;align-items:flex-start"><cb-icon name="error-filled" style="color:var(--err);margin-top:2px"></cb-icon><span style="display:flex;flex-direction:column"><span style="font-size:14px;font-weight:600">Not reachable for 3 h</span><span style="font-size:12px;color:var(--text2)">No current values · condition unknown</span></span></span><span style="display:flex;gap:8px"><cb-icon name="connection-signal-off" style="color:var(--err)"></cb-icon><cb-icon name="misuse-outline" style="color:var(--neutral)"></cb-icon><cb-icon name="unknown-filled" style="color:var(--neutral)"></cb-icon><cb-icon name="unknown-filled" style="color:var(--neutral)"></cb-icon></span></div>
+        <div style="display:grid;grid-template-columns:1.3fr 2fr 112px;background:var(--layer);min-height:56px;align-items:center;padding:0 16px;gap:12px"><span style="display:flex;flex-direction:column"><span style="font-size:14px">Door contact D-07</span><span style="font-size:12px;color:var(--text2)">Assembly Hall</span></span><span style="display:flex;gap:8px;align-items:flex-start"><cb-icon name="circle-dash" style="color:var(--neutral);margin-top:2px"></cb-icon><span style="display:flex;flex-direction:column"><span style="font-size:14px">Waiting for first report</span><span style="font-size:12px;color:var(--text2)">Provisioned 2 h ago</span></span></span><span style="display:flex;gap:8px"><cb-icon name="circle-dash" style="color:var(--neutral)"></cb-icon><cb-icon name="circle-dash" style="color:var(--neutral)"></cb-icon><cb-icon name="unknown-filled" style="color:var(--neutral)"></cb-icon><cb-icon name="circle-dash" style="color:var(--neutral)"></cb-icon></span></div>
+      </div>
+    </div>
+
+    <div id="1c" style="flex:1;min-width:0;display:flex;flex-direction:column;gap:12px">
+      <div style="display:flex;align-items:center;gap:12px"><span style="display:inline-flex;align-items:center;justify-content:center;height:24px;min-width:32px;padding:0 8px;background:var(--interactive);color:#fff;font-size:12px;font-weight:600">1c</span><span style="font-size:16px;font-weight:600">Exceptions only</span></div>
+      <div style="font-size:14px;line-height:20px;color:var(--text2);min-height:60px">Healthy rows show a single muted "Normal". Only the dimensions that deviate appear, as tags, so the table stays very quiet. The full breakdown lives in the inspector.</div>
+      <div style="border:1px solid var(--border)">
+        <div style="display:grid;grid-template-columns:1.3fr 2fr;background:var(--accent);font-size:14px;font-weight:600;height:48px;align-items:center;padding:0 16px;gap:12px"><span>Resource</span><span>Status</span></div>
+        <div style="display:grid;grid-template-columns:1.3fr 2fr;background:var(--layer);min-height:56px;align-items:center;padding:0 16px;gap:12px;border-bottom:1px solid var(--border)"><span style="display:flex;flex-direction:column"><span style="font-size:14px">Feed pump P-101</span><span style="font-size:12px;color:var(--text2)">Pump House</span></span><span style="display:flex;gap:6px;align-items:center;font-size:14px;color:var(--text2)"><cb-icon name="checkmark-outline" style="color:var(--text2)"></cb-icon>Normal · Running</span></div>
+        <div style="display:grid;grid-template-columns:1.3fr 2fr;background:var(--layer);min-height:56px;align-items:center;padding:0 16px;gap:12px;border-bottom:1px solid var(--border)"><span style="display:flex;flex-direction:column"><span style="font-size:14px">Cold room T-14</span><span style="font-size:12px;color:var(--text2)">Assembly Hall</span></span><span style="display:flex;gap:6px;flex-wrap:wrap"><span style="display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 8px;border-radius:24px;font-size:12px;background:var(--o-bg);color:var(--o-fg)"><cb-icon name="warning-alt" size="14"></cb-icon>Above limit 8 °C</span><span style="display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 8px;border-radius:24px;font-size:12px;background:var(--g-bg);color:var(--g-fg)"><cb-icon name="time" size="14"></cb-icon>Stale 42 min</span></span></div>
+        <div style="display:grid;grid-template-columns:1.3fr 2fr;background:var(--layer);min-height:56px;align-items:center;padding:0 16px;gap:12px;border-bottom:1px solid var(--border)"><span style="display:flex;flex-direction:column"><span style="font-size:14px">Drain valve V-12</span><span style="font-size:12px;color:var(--text2)">Pump House</span></span><span style="display:flex;gap:6px;flex-wrap:wrap"><span style="display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 8px;border-radius:24px;font-size:12px;background:var(--b-bg);color:var(--b-fg)"><cb-icon name="pending" size="14"></cb-icon>Open requested · reported Closed</span></span></div>
+        <div style="display:grid;grid-template-columns:1.3fr 2fr;background:var(--layer);min-height:56px;align-items:center;padding:0 16px;gap:12px;border-bottom:1px solid var(--border)"><span style="display:flex;flex-direction:column"><span style="font-size:14px">Energy meter E-02</span><span style="font-size:12px;color:var(--text2)">Assembly Hall</span></span><span style="display:flex;gap:6px;flex-wrap:wrap"><span style="display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 8px;border-radius:24px;font-size:12px;background:var(--r-bg);color:var(--r-fg)"><cb-icon name="connection-signal-off" size="14"></cb-icon>Offline 3 h</span><span style="display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 8px;border-radius:24px;font-size:12px;background:var(--g-bg);color:var(--g-fg)">No current data</span></span></div>
+        <div style="display:grid;grid-template-columns:1.3fr 2fr;background:var(--layer);min-height:56px;align-items:center;padding:0 16px;gap:12px"><span style="display:flex;flex-direction:column"><span style="font-size:14px">Door contact D-07</span><span style="font-size:12px;color:var(--text2)">Assembly Hall</span></span><span style="display:flex;gap:6px;flex-wrap:wrap"><span style="display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 8px;border-radius:24px;font-size:12px;background:var(--g-bg);color:var(--g-fg)"><cb-icon name="circle-dash" size="14"></cb-icon>Never seen</span></span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="matrix" data-theme="{{ theme }}" data-screen-label="02 Status matrix" style="background:var(--bg);color:var(--text);width:1600px;box-sizing:border-box;padding:48px;display:flex;flex-direction:column;gap:32px">
+  <div style="display:flex;flex-direction:column;gap:8px;max-width:960px">
+    <div style="font-size:28px;line-height:36px">2 · Status matrix</div>
+    <div style="font-size:14px;line-height:20px;color:var(--text2);text-wrap:pretty">Every status dimension Pulse shows, with its values, indicators, label patterns and how much visual weight each gets. These dimensions are kept separate and never merged into one color. Trigger rules marked <span style="display:inline-flex;align-items:center;height:18px;padding:0 6px;border-radius:18px;font-size:11px;background:var(--g-bg);color:var(--g-fg)">Validation required</span> depend on device behavior the docs leave open (V-06).</div>
+  </div>
+  <div style="border:1px solid var(--border)">
+    <div style="display:grid;grid-template-columns:170px 150px 260px minmax(0,1fr) 280px 100px;background:var(--accent);font-size:14px;font-weight:600;height:48px;align-items:center;padding:0 16px;gap:16px"><span>Dimension</span><span>Value</span><span>Indicator + label pattern</span><span>Meaning</span><span>Shown when</span><span>Weight</span></div>
+    <sc-for list="{{ matrix }}" as="d" hint-placeholder-count="7">
+      <div style="display:grid;grid-template-columns:170px minmax(0,1fr);border-bottom:1px solid var(--border)">
+        <div style="background:var(--layer);padding:14px 16px;display:flex;flex-direction:column;gap:6px;border-right:1px solid var(--border)"><span style="font-size:14px;font-weight:600">{{ d.dim }}</span><span style="font-size:12px;line-height:16px;color:var(--text2)">{{ d.note }}</span></div>
+        <div style="display:flex;flex-direction:column">
+          <sc-for list="{{ d.rows }}" as="r" hint-placeholder-count="4">
+            <div style="display:grid;grid-template-columns:150px 260px minmax(0,1fr) 280px 100px;gap:16px;padding:10px 16px;align-items:center;background:var(--layer);border-bottom:1px solid var(--border);font-size:13px;line-height:18px">
+              <span style="font-size:14px">{{ r.v }}</span>
+              <span style="display:flex;gap:8px;align-items:center"><cb-icon name="{{ r.i }}" style="color:{{ r.c }}"></cb-icon><span>{{ r.l }}</span></span>
+              <span style="color:var(--text2)">{{ r.m }}</span>
+              <span style="display:flex;flex-direction:column;gap:4px;color:var(--text2)"><span>{{ r.w }}</span><sc-if value="{{ r.p }}" hint-placeholder-val="{{ false }}"><span style="display:inline-flex;align-self:flex-start;align-items:center;height:18px;padding:0 6px;border-radius:18px;font-size:11px;background:var(--g-bg);color:var(--g-fg)">Validation required</span></sc-if></span>
+              <span style="font-size:12px;color:var(--text2)">{{ r.k }}</span>
+            </div>
+          </sc-for>
+        </div>
+      </div>
+    </sc-for>
+  </div>
+
+  <div style="display:flex;flex-direction:column;gap:12px">
+    <div style="font-size:20px;line-height:28px">Connectivity × data freshness</div>
+    <div style="font-size:14px;line-height:20px;color:var(--text2);max-width:960px">These two are the dimensions most often confused. A device can be connected while one of its measurements is stale, or offline with a last known value that is still worth showing. Each cell gives the user-facing phrasing.</div>
+    <div style="display:grid;grid-template-columns:160px repeat(4,minmax(0,1fr));gap:1px;background:var(--border);border:1px solid var(--border)">
+      <div style="background:var(--accent);padding:12px 16px;font-size:14px;font-weight:600"></div>
+      <sc-for list="{{ freshCols }}" as="h" hint-placeholder-count="4"><div style="background:var(--accent);padding:12px 16px;font-size:14px;font-weight:600;display:flex;gap:8px;align-items:center"><cb-icon name="{{ h.i }}" style="color:{{ h.c }}"></cb-icon>{{ h.t }}</div></sc-for>
+      <sc-for list="{{ combo }}" as="row" hint-placeholder-count="5">
+        <div style="background:var(--accent);padding:12px 16px;font-size:14px;font-weight:600;display:flex;gap:8px;align-items:center"><cb-icon name="{{ row.i }}" style="color:{{ row.c }}"></cb-icon>{{ row.t }}</div>
+        <sc-for list="{{ row.cells }}" as="cell" hint-placeholder-count="4"><div style="background:{{ cell.bg }};padding:12px 16px;font-size:13px;line-height:18px;color:{{ cell.fg }}">{{ cell.t }}</div></sc-for>
+      </sc-for>
+    </div>
+  </div>
+
+  <div style="display:flex;flex-direction:column;gap:12px">
+    <div style="font-size:20px;line-height:28px">Measurement tile · freshness × health</div>
+    <div style="font-size:14px;line-height:20px;color:var(--text2);max-width:960px">The same tile in all twelve states. The value stays neutral and is never tinted. Health appears only when it deviates. Stale values are kept but marked; unavailable and unknown values are never filled in.</div>
+    <div style="display:grid;grid-template-columns:120px repeat(4,minmax(0,1fr));gap:16px;align-items:stretch">
+      <span></span>
+      <sc-for list="{{ freshCols }}" as="h" hint-placeholder-count="4"><span style="font-size:12px;letter-spacing:.32px;color:var(--text2)">{{ h.t }}</span></sc-for>
+      <sc-for list="{{ tiles }}" as="tr" hint-placeholder-count="3">
+        <span style="font-size:12px;letter-spacing:.32px;color:var(--text2);padding-top:16px">{{ tr.h }}</span>
+        <sc-for list="{{ tr.cells }}" as="t" hint-placeholder-count="4">
+          <div style="background:var(--layer);padding:16px;display:flex;flex-direction:column;gap:8px;min-height:136px;box-sizing:border-box">
+            <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;letter-spacing:.32px;color:var(--text2)"><span>Cold room temperature</span><sc-if value="{{ t.showHealth }}" hint-placeholder-val="{{ false }}"><cb-icon name="{{ t.hi }}" style="color:{{ t.hc }}"></cb-icon></sc-if></div>
+            <div style="display:flex;align-items:baseline;gap:4px"><span style="font-size:32px;line-height:40px;font-weight:300;color:{{ t.vc }}">{{ t.v }}</span><span style="font-size:14px;color:var(--text2)">{{ t.u }}</span></div>
+            <sc-if value="{{ t.showHealth }}" hint-placeholder-val="{{ false }}"><span style="font-size:12px;line-height:16px;color:var(--text)">{{ t.ht }}</span></sc-if>
+            <span style="display:flex;gap:6px;align-items:center;font-size:12px;line-height:16px;color:var(--text2);margin-top:auto"><cb-icon name="{{ t.si }}" size="14" style="color:{{ t.sc }}"></cb-icon>{{ t.st }}</span>
+          </div>
+        </sc-for>
+      </sc-for>
+    </div>
+  </div>
+</section>
+
+<section id="command" data-theme="{{ theme }}" data-screen-label="03 Command tracking" style="background:var(--bg);color:var(--text);width:1600px;box-sizing:border-box;padding:48px;display:flex;flex-direction:column;gap:24px">
+  <div style="display:flex;flex-direction:column;gap:8px;max-width:960px">
+    <div style="font-size:28px;line-height:36px">3 · Command tracking</div>
+    <div style="font-size:14px;line-height:20px;color:var(--text2);text-wrap:pretty">Three ways to show a remote command from request to confirmation, using "Open" sent to Drain valve V-12. In every option, acceptance or transmission by TTS is never shown as success. Only a matching reported state confirms a command.</div>
+  </div>
+  <div style="display:flex;gap:24px;align-items:flex-start">
+
+    <div id="1d" style="flex:1;min-width:0;display:flex;flex-direction:column;gap:12px">
+      <div style="display:flex;align-items:center;gap:12px"><span style="display:inline-flex;align-items:center;justify-content:center;height:24px;min-width:32px;padding:0 8px;background:var(--interactive);color:#fff;font-size:12px;font-weight:600">1d</span><span style="font-size:16px;font-weight:600">Inline requested / reported</span></div>
+      <div style="font-size:14px;line-height:20px;color:var(--text2);min-height:60px">The control shows reported and requested state side by side, with a single status line beneath. Compact enough for tiles, map popovers and table rows.</div>
+      <div style="background:var(--layer);padding:16px;display:flex;flex-direction:column;gap:16px">
+        <div style="display:flex;justify-content:space-between;align-items:center"><span style="font-size:14px;font-weight:600">Valve position</span><span style="font-size:12px;color:var(--text2)">Drain valve V-12</span></div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--border-strong)"><button style="height:40px;border:none;font:inherit;font-size:14px;background:var(--text);color:var(--bg)">Open</button><button style="height:40px;border:none;font:inherit;font-size:14px;background:transparent;color:var(--text)">Closed</button></div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+          <div style="display:flex;flex-direction:column;gap:2px"><span style="font-size:12px;color:var(--text2)">Reported</span><span style="font-size:20px;line-height:28px">Closed</span><span style="font-size:12px;color:var(--text2)">10:41:22 · 1 min ago</span></div>
+          <div style="display:flex;flex-direction:column;gap:2px"><span style="font-size:12px;color:var(--text2)">Requested</span><span style="font-size:20px;line-height:28px;color:var(--text2)">Open</span><span style="font-size:12px;color:var(--text2)">10:42:03 by M. Jansen</span></div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:flex-start;font-size:13px;line-height:18px;border-top:1px solid var(--border);padding-top:12px"><cb-icon name="pending-filled" style="color:var(--info);margin-top:1px"></cb-icon><span style="flex:1">Transmitted to device · awaiting reported state</span><a href="#1d" style="font-size:13px">Cancel</a></div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+        <div style="background:var(--layer);padding:12px;display:flex;gap:8px;font-size:13px;line-height:18px"><cb-icon name="checkmark-filled" style="color:var(--ok);margin-top:1px"></cb-icon><span><b style="font-weight:600">Confirmed</b><br>Reported Open at 10:43:10</span></div>
+        <div style="background:var(--layer);padding:12px;display:flex;gap:8px;font-size:13px;line-height:18px"><cb-icon name="warning-alt-filled" style="color:var(--warn);margin-top:1px"></cb-icon><span><b style="font-weight:600">Mismatch</b><br>Requested Open, reported Closed after report</span></div>
+        <div style="background:var(--layer);padding:12px;display:flex;gap:8px;font-size:13px;line-height:18px"><cb-icon name="unknown-filled" style="color:var(--caution);margin-top:1px"></cb-icon><span><b style="font-weight:600">Outcome unknown</b><br>No report within window · Retry</span></div>
+        <div style="background:var(--layer);padding:12px;display:flex;gap:8px;font-size:13px;line-height:18px"><cb-icon name="error-filled" style="color:var(--err);margin-top:1px"></cb-icon><span><b style="font-weight:600">Failed</b><br>Downlink rejected: queue full</span></div>
+      </div>
+    </div>
+
+    <div id="1e" style="flex:1;min-width:0;display:flex;flex-direction:column;gap:12px">
+      <div style="display:flex;align-items:center;gap:12px"><span style="display:inline-flex;align-items:center;justify-content:center;height:24px;min-width:32px;padding:0 8px;background:var(--interactive);color:#fff;font-size:12px;font-weight:600">1e</span><span style="font-size:16px;font-weight:600">Lifecycle timeline</span></div>
+      <div style="font-size:14px;line-height:20px;color:var(--text2);min-height:60px">A vertical progress indicator lists each stage with its source and timestamp. It is the most explicit about what is and isn't known, and works best in the device inspector.</div>
+      <div style="background:var(--layer);padding:16px;display:flex;flex-direction:column;gap:4px">
+        <div style="display:flex;justify-content:space-between;align-items:center;padding-bottom:12px"><span style="font-size:14px;font-weight:600">Open · Drain valve V-12</span><span style="display:inline-flex;align-items:center;height:24px;padding:0 8px;border-radius:24px;font-size:12px;background:var(--b-bg);color:var(--b-fg)">Awaiting report</span></div>
+        <div style="display:grid;grid-template-columns:24px 1fr;gap:0 12px">
+          <div style="display:flex;flex-direction:column;align-items:center"><cb-icon name="checkmark-outline" style="color:var(--interactive)"></cb-icon><div style="flex:1;width:1px;background:var(--interactive);min-height:28px"></div></div>
+          <div style="padding-bottom:12px;display:flex;flex-direction:column"><span style="font-size:14px">Requested</span><span style="font-size:12px;color:var(--text2)">10:42:03 · M. Jansen · Pulse</span></div>
+          <div style="display:flex;flex-direction:column;align-items:center"><cb-icon name="checkmark-outline" style="color:var(--interactive)"></cb-icon><div style="flex:1;width:1px;background:var(--interactive);min-height:28px"></div></div>
+          <div style="padding-bottom:12px;display:flex;flex-direction:column"><span style="font-size:14px">Queued in TTS</span><span style="font-size:12px;color:var(--text2)">10:42:04 · downlink queued, FPort 10</span></div>
+          <div style="display:flex;flex-direction:column;align-items:center"><cb-icon name="checkmark-outline" style="color:var(--interactive)"></cb-icon><div style="flex:1;width:1px;background:var(--border-strong);min-height:28px"></div></div>
+          <div style="padding-bottom:12px;display:flex;flex-direction:column"><span style="font-size:14px">Transmitted</span><span style="font-size:12px;color:var(--text2)">10:42:31 · via gw-roof-east · not proof of execution</span></div>
+          <div style="display:flex;flex-direction:column;align-items:center"><cb-icon name="incomplete" style="color:var(--interactive)"></cb-icon><div style="flex:1;width:1px;background:var(--border-strong);min-height:28px"></div></div>
+          <div style="padding-bottom:12px;display:flex;flex-direction:column"><span style="font-size:14px;font-weight:600">Awaiting device report</span><span style="font-size:12px;color:var(--text2)">Expected within one uplink interval</span></div>
+          <div style="display:flex;flex-direction:column;align-items:center"><cb-icon name="circle-dash" style="color:var(--text2)"></cb-icon></div>
+          <div style="display:flex;flex-direction:column"><span style="font-size:14px;color:var(--text2)">Confirmed by reported state</span><span style="font-size:12px;color:var(--text2)">—</span></div>
+        </div>
+      </div>
+      <div style="background:var(--layer);padding:16px;display:grid;grid-template-columns:24px 1fr;gap:0 12px">
+        <div style="display:flex;flex-direction:column;align-items:center"><cb-icon name="checkmark-outline" style="color:var(--interactive)"></cb-icon><div style="flex:1;width:1px;background:var(--border-strong);min-height:20px"></div></div>
+        <div style="padding-bottom:8px;font-size:14px">Requested · Queued · Transmitted</div>
+        <div><cb-icon name="warning-filled" style="color:var(--err)"></cb-icon></div>
+        <div style="display:flex;flex-direction:column"><span style="font-size:14px;font-weight:600">Not confirmed after 2 uplinks</span><span style="font-size:12px;color:var(--text2)">Valve may or may not have moved. Check on site, or retry.</span></div>
+      </div>
+    </div>
+
+    <div id="1f" style="flex:1;min-width:0;display:flex;flex-direction:column;gap:12px">
+      <div style="display:flex;align-items:center;gap:12px"><span style="display:inline-flex;align-items:center;justify-content:center;height:24px;min-width:32px;padding:0 8px;background:var(--interactive);color:#fff;font-size:12px;font-weight:600">1f</span><span style="font-size:16px;font-weight:600">Toast + command log</span></div>
+      <div style="font-size:14px;line-height:20px;color:var(--text2);min-height:60px">A toast gives immediate feedback wherever the user is. Persistent truth lives in a command log on the device and site. Strongest for bulk commands and auditing.</div>
+      <div style="background:var(--layer2);border-left:3px solid var(--info);box-shadow:0 2px 6px rgba(0,0,0,.2);padding:14px 16px;display:flex;gap:12px;max-width:400px">
+        <cb-icon name="information-filled" size="20" style="color:var(--info)"></cb-icon>
+        <div style="flex:1;display:flex;flex-direction:column;gap:4px;font-size:14px;line-height:18px"><span style="font-weight:600">Open sent to V-12</span><span style="color:var(--text2)">Waiting for the valve to report its position. You can leave this page.</span><a href="#1f" style="font-size:14px;margin-top:4px">View command</a></div>
+        <cb-icon name="close" size="16" style="color:var(--text)"></cb-icon>
+      </div>
+      <div style="border:1px solid var(--border)">
+        <div style="display:flex;align-items:center;justify-content:space-between;background:var(--layer);height:48px;padding:0 16px;font-size:16px;border-bottom:1px solid var(--border)"><span>Command log</span><span style="font-size:12px;color:var(--text2)">Pump House</span></div>
+        <div style="display:grid;grid-template-columns:1.2fr 1fr 1.6fr 64px;gap:12px;background:var(--accent);height:40px;align-items:center;padding:0 16px;font-size:14px;font-weight:600"><span>Device</span><span>Command</span><span>Outcome</span><span>Time</span></div>
+        <div style="display:grid;grid-template-columns:1.2fr 1fr 1.6fr 64px;gap:12px;background:var(--layer);min-height:44px;align-items:center;padding:0 16px;font-size:13px;border-bottom:1px solid var(--border)"><span>V-12</span><span>Open</span><span style="display:flex;gap:6px;align-items:center"><cb-icon name="pending-filled" style="color:var(--info)"></cb-icon>Awaiting report</span><span style="color:var(--text2)">10:42</span></div>
+        <div style="display:grid;grid-template-columns:1.2fr 1fr 1.6fr 64px;gap:12px;background:var(--layer);min-height:44px;align-items:center;padding:0 16px;font-size:13px;border-bottom:1px solid var(--border)"><span>P-101</span><span>Speed 70 %</span><span style="display:flex;gap:6px;align-items:center"><cb-icon name="checkmark-filled" style="color:var(--ok)"></cb-icon>Confirmed · 70 %</span><span style="color:var(--text2)">10:20</span></div>
+        <div style="display:grid;grid-template-columns:1.2fr 1fr 1.6fr 64px;gap:12px;background:var(--layer);min-height:44px;align-items:center;padding:0 16px;font-size:13px;border-bottom:1px solid var(--border)"><span>P-102</span><span>Speed 70 %</span><span style="display:flex;gap:6px;align-items:center"><cb-icon name="warning-alt-filled" style="color:var(--warn)"></cb-icon>Reported 55 %</span><span style="color:var(--text2)">10:20</span></div>
+        <div style="display:grid;grid-template-columns:1.2fr 1fr 1.6fr 64px;gap:12px;background:var(--layer);min-height:44px;align-items:center;padding:0 16px;font-size:13px;border-bottom:1px solid var(--border)"><span>V-09</span><span>Close</span><span style="display:flex;gap:6px;align-items:center"><cb-icon name="unknown-filled" style="color:var(--caution)"></cb-icon>Outcome unknown</span><span style="color:var(--text2)">09:58</span></div>
+        <div style="display:grid;grid-template-columns:1.2fr 1fr 1.6fr 64px;gap:12px;background:var(--layer);min-height:44px;align-items:center;padding:0 16px;font-size:13px"><span>H-03</span><span>Setpoint 21 °C</span><span style="display:flex;gap:6px;align-items:center"><cb-icon name="error-filled" style="color:var(--err)"></cb-icon>Failed · gateway offline</span><span style="color:var(--text2)">09:31</span></div>
+      </div>
+    </div>
+  </div>
+  <div style="font-size:14px;line-height:20px;color:var(--text2);max-width:1100px">These options can be combined, for example 1d on tiles and map popovers, 1e in the inspector, and 1f for bulk commands and auditing. Pick a primary pattern so the vocabulary stays the same everywhere.</div>
+</section>
+
+<section id="components" data-theme="{{ theme }}" data-screen-label="04 Shared components" style="background:var(--bg);color:var(--text);width:1600px;box-sizing:border-box;padding:48px;display:flex;flex-direction:column;gap:40px">
+  <div style="display:flex;flex-direction:column;gap:8px;max-width:960px">
+    <div style="font-size:28px;line-height:36px">4 · Shared components</div>
+    <div style="font-size:14px;line-height:20px;color:var(--text2)">Reusable building blocks for the Pulse frontend and spatial workspace. Names map to Carbon / IBM Products components where one exists.</div>
+  </div>
+
+  <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px">
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font-size:16px;font-weight:600">Resource identity</span><span style="font-size:12px;color:var(--text2)">custom · Tag, Link</span></div>
+      <div style="background:var(--layer);padding:16px;display:flex;flex-direction:column;gap:16px">
+        <div style="display:flex;flex-direction:column;gap:4px"><div style="display:flex;gap:8px;align-items:center"><span style="font-size:16px">Cold room T-14</span><span style="display:inline-flex;align-items:center;height:20px;padding:0 6px;border-radius:20px;font-size:11px;background:var(--p-bg);color:var(--p-fg)">BLE</span></div><span style="font-size:12px;color:var(--text2)">North Plant › Assembly Hall › Ground › Cold store</span><span style="font-family:'IBM Plex Mono',monospace;font-size:12px;color:var(--helper)">ble-c4:7f:51:0a:3e:12 · via IG-03</span></div>
+        <div style="font-size:12px;line-height:16px;color:var(--text2);border-top:1px solid var(--border);padding-top:12px">Name first, then location, then identifiers (monospace, on demand). The BLE identity stays the same when the device moves to another intermediate gateway; only "via IG-03" changes.</div>
+      </div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font-size:16px;font-weight:600">Freshness stamp</span><span style="font-size:12px;color:var(--text2)">custom · Tooltip</span></div>
+      <div style="background:var(--layer);padding:16px;display:flex;flex-direction:column;gap:10px;font-size:12px">
+        <span style="display:flex;gap:6px;align-items:center;color:var(--text2)"><cb-icon name="checkmark-outline" size="14" style="color:var(--ok)"></cb-icon>Updated 1 min ago · 10:41:22</span>
+        <span style="display:flex;gap:6px;align-items:center;color:var(--text)"><cb-icon name="time" size="14" style="color:var(--caution)"></cb-icon>42 min old · expected every 10 min</span>
+        <span style="display:flex;gap:6px;align-items:center;color:var(--text)"><cb-icon name="misuse-outline" size="14" style="color:var(--neutral)"></cb-icon>No value · sensor reported unavailable</span>
+        <span style="display:flex;gap:6px;align-items:center;color:var(--text)"><cb-icon name="unknown" size="14" style="color:var(--neutral)"></cb-icon>Unknown · live updates interrupted, reconnecting</span>
+        <div style="font-size:12px;line-height:16px;color:var(--text2);border-top:1px solid var(--border);padding-top:12px">Relative time with the absolute time on hover. When stale, the stamp shows the expected interval so the user can judge how much it matters.</div>
+      </div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font-size:16px;font-weight:600">Connection banner</span><span style="font-size:12px;color:var(--text2)">InlineNotification</span></div>
+      <div style="display:flex;flex-direction:column;gap:8px">
+        <div style="background:var(--n-info);border-left:3px solid var(--info);padding:12px 16px;display:flex;gap:12px;font-size:14px;line-height:18px"><cb-icon name="information-filled" size="20" style="color:var(--info)"></cb-icon><span><b style="font-weight:600">Demonstration data.</b> Responses are simulated. No commands reach devices.</span></div>
+        <div style="background:var(--n-warn);border-left:3px solid var(--warn);padding:12px 16px;display:flex;gap:12px;font-size:14px;line-height:18px"><cb-icon name="warning-alt-filled" size="20" style="color:var(--warn)"></cb-icon><span><b style="font-weight:600">Live updates paused.</b> Reconnecting… values may be out of date.</span></div>
+        <div style="background:var(--n-err);border-left:3px solid var(--err);padding:12px 16px;display:flex;gap:12px;font-size:14px;line-height:18px"><cb-icon name="error-filled" size="20" style="color:var(--err)"></cb-icon><span><b style="font-weight:600">The Things Stack is unreachable.</b> Showing last known data from 10:12.</span></div>
+        <div style="background:var(--n-ok);border-left:3px solid var(--ok);padding:12px 16px;display:flex;gap:12px;font-size:14px;line-height:18px"><cb-icon name="checkmark-filled" size="20" style="color:var(--ok)"></cb-icon><span><b style="font-weight:600">Reconnected.</b> 14 updates received.</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div style="display:flex;flex-direction:column;gap:12px">
+    <div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font-size:16px;font-weight:600">Resource inventory</span><span style="font-size:12px;color:var(--text2)">DataTable · TableToolbar · TableBatchActions · Pagination</span></div>
+    <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:start">
+      <div style="border:1px solid var(--border)">
+        <div style="background:var(--layer);padding:16px 16px 24px;display:flex;flex-direction:column;gap:2px"><span style="font-size:20px;line-height:28px">End devices</span><span style="font-size:14px;color:var(--text2)">North Plant · 48 devices</span></div>
+        <div style="display:flex;height:48px;background:var(--layer)">
+          <div style="flex:1;display:flex;align-items:center;gap:12px;padding:0 16px;font-size:14px;color:var(--helper)"><cb-icon name="search" style="color:var(--text2)"></cb-icon>Search by name, location or ID</div>
+          <div style="width:48px;display:flex;align-items:center;justify-content:center"><cb-icon name="filter" style="color:var(--text)"></cb-icon></div>
+          <div style="width:48px;display:flex;align-items:center;justify-content:center"><cb-icon name="settings-adjust" style="color:var(--text)"></cb-icon></div>
+          <div style="display:flex;align-items:center;gap:32px;padding:0 16px;background:#0f62fe;color:#fff;font-size:14px">Add device<cb-icon name="add" style="color:#fff"></cb-icon></div>
+        </div>
+        <div style="display:flex;gap:8px;padding:8px 16px;background:var(--layer);border-top:1px solid var(--border)"><span style="display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 4px 0 8px;border-radius:24px;font-size:12px;background:var(--b-bg);color:var(--b-fg)">Building: Pump House<cb-icon name="close" size="14"></cb-icon></span><span style="display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 4px 0 8px;border-radius:24px;font-size:12px;background:var(--b-bg);color:var(--b-fg)">Needs attention<cb-icon name="close" size="14"></cb-icon></span></div>
+        <div style="display:grid;grid-template-columns:48px 1.4fr 1fr 1.4fr;background:var(--accent);height:48px;align-items:center;font-size:14px;font-weight:600"><span style="display:flex;justify-content:center"><span style="width:14px;height:14px;border:1px solid var(--text)"></span></span><span>Name</span><span>Type</span><span>Condition</span></div>
+        <div style="display:grid;grid-template-columns:48px 1.4fr 1fr 1.4fr;background:var(--layer);height:48px;align-items:center;font-size:14px;border-bottom:1px solid var(--border)"><span style="display:flex;justify-content:center"><span style="width:14px;height:14px;border:1px solid var(--text)"></span></span><span>Feed pump P-101</span><span style="color:var(--text2)">LoRaWAN</span><span style="color:var(--text2)">Normal</span></div>
+        <div style="display:grid;grid-template-columns:48px 1.4fr 1fr 1.4fr;background:var(--layer);height:48px;align-items:center;font-size:14px;border-bottom:1px solid var(--border)"><span style="display:flex;justify-content:center"><span style="width:14px;height:14px;border:1px solid var(--text)"></span></span><span>Drain valve V-12</span><span style="color:var(--text2)">LoRaWAN</span><span style="display:flex;gap:6px;align-items:center"><cb-icon name="pending-filled" style="color:var(--info)"></cb-icon>Command pending</span></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;height:40px;padding:0 0 0 16px;background:var(--layer);font-size:14px;color:var(--text2)"><span>1–25 of 48 items</span><span style="display:flex"><span style="width:40px;height:40px;display:flex;align-items:center;justify-content:center;border-left:1px solid var(--border)"><cb-icon name="caret-left" style="color:var(--disabled)"></cb-icon></span><span style="width:40px;height:40px;display:flex;align-items:center;justify-content:center;border-left:1px solid var(--border)"><cb-icon name="caret-right" style="color:var(--text)"></cb-icon></span></span></div>
+      </div>
+      <div style="border:1px solid var(--border)">
+        <div style="background:var(--layer);padding:16px 16px 24px;display:flex;flex-direction:column;gap:2px"><span style="font-size:20px;line-height:28px">End devices</span><span style="font-size:14px;color:var(--text2)">Batch selection</span></div>
+        <div style="display:flex;height:48px;background:#0f62fe;color:#fff;font-size:14px;align-items:center">
+          <span style="flex:1;padding:0 16px">3 items selected</span>
+          <span style="display:flex;align-items:center;gap:12px;padding:0 16px">Relocate<cb-icon name="location" style="color:#fff"></cb-icon></span>
+          <span style="display:flex;align-items:center;gap:12px;padding:0 16px">Send command<cb-icon name="send" style="color:#fff"></cb-icon></span>
+          <span style="display:flex;align-items:center;gap:12px;padding:0 16px">Delete<cb-icon name="trash-can" style="color:#fff"></cb-icon></span>
+          <span style="padding:0 16px;border-left:1px solid rgba(255,255,255,.4)">Cancel</span>
+        </div>
+        <div style="display:grid;grid-template-columns:48px 1.4fr 1fr 1.4fr;background:var(--accent);height:48px;align-items:center;font-size:14px;font-weight:600"><span style="display:flex;justify-content:center"><span style="width:14px;height:14px;background:var(--text);display:flex;align-items:center;justify-content:center"><span style="width:8px;height:2px;background:var(--bg)"></span></span></span><span>Name</span><span>Type</span><span>Condition</span></div>
+        <div style="display:grid;grid-template-columns:48px 1.4fr 1fr 1.4fr;background:var(--sel);height:48px;align-items:center;font-size:14px;border-bottom:1px solid var(--border)"><span style="display:flex;justify-content:center"><cb-icon name="checkbox-checked-filled" style="color:var(--text)"></cb-icon></span><span>Feed pump P-101</span><span style="color:var(--text2)">LoRaWAN</span><span style="color:var(--text2)">Normal</span></div>
+        <div style="display:grid;grid-template-columns:48px 1.4fr 1fr 1.4fr;background:var(--sel);height:48px;align-items:center;font-size:14px;border-bottom:1px solid var(--border)"><span style="display:flex;justify-content:center"><cb-icon name="checkbox-checked-filled" style="color:var(--text)"></cb-icon></span><span>Feed pump P-102</span><span style="color:var(--text2)">LoRaWAN</span><span style="color:var(--text2)">Normal</span></div>
+        <div style="display:grid;grid-template-columns:48px 1.4fr 1fr 1.4fr;background:var(--sel);height:48px;align-items:center;font-size:14px;border-bottom:1px solid var(--border)"><span style="display:flex;justify-content:center"><cb-icon name="checkbox-checked-filled" style="color:var(--text)"></cb-icon></span><span>Cold room T-14</span><span style="color:var(--text2)">BLE · IG-03</span><span style="display:flex;gap:6px;align-items:center"><cb-icon name="warning-alt-filled" style="color:var(--warn)"></cb-icon>Above limit</span></div>
+        <div style="padding:12px 16px;background:var(--layer);font-size:12px;line-height:16px;color:var(--text2)">Bulk commands only include devices that support the capability. Unsupported devices are listed before sending.</div>
+      </div>
+    </div>
+  </div>
+
+  <div style="display:grid;grid-template-columns:420px minmax(0,1fr);gap:24px;align-items:start">
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font-size:16px;font-weight:600">Inspector panel</span><span style="font-size:12px;color:var(--text2)">IBM Products SidePanel · Tabs</span></div>
+      <div style="background:var(--layer);border-left:1px solid var(--border);box-shadow:0 2px 6px rgba(0,0,0,.2);display:flex;flex-direction:column">
+        <div style="padding:16px 16px 0;display:flex;flex-direction:column;gap:4px">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start"><span style="font-size:12px;color:var(--text2)">End device · LoRaWAN</span><cb-icon name="close" size="20" style="color:var(--text)"></cb-icon></div>
+          <span style="font-size:20px;line-height:28px">Drain valve V-12</span>
+          <span style="font-size:12px;color:var(--text2)">Pump House › Ground › Sump</span>
+        </div>
+        <div style="display:flex;margin-top:16px;border-bottom:1px solid var(--border);font-size:14px">
+          <span style="padding:12px 16px;border-bottom:2px solid var(--interactive);font-weight:600">Overview</span><span style="padding:12px 16px;color:var(--text2)">Controls</span><span style="padding:12px 16px;color:var(--text2)">Events</span><span style="padding:12px 16px;color:var(--text2)">Technical</span>
+        </div>
+        <div style="padding:16px;display:flex;flex-direction:column;gap:16px">
+          <div style="display:flex;gap:8px;align-items:flex-start"><cb-icon name="pending-filled" size="20" style="color:var(--info)"></cb-icon><span style="display:flex;flex-direction:column;font-size:14px;line-height:18px"><span style="font-weight:600">Open requested · still reported Closed</span><span style="color:var(--text2);font-size:12px">Connected · data current · health normal</span></span></div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--border)">
+            <div style="background:var(--layer2);padding:12px;display:flex;flex-direction:column;gap:2px"><span style="font-size:12px;color:var(--text2)">Flow</span><span style="font-size:20px">0.0 <span style="font-size:12px;color:var(--text2)">m³/h</span></span></div>
+            <div style="background:var(--layer2);padding:12px;display:flex;flex-direction:column;gap:2px"><span style="font-size:12px;color:var(--text2)">Battery</span><span style="font-size:20px">87 <span style="font-size:12px;color:var(--text2)">%</span></span></div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:8px;font-size:14px"><span style="font-size:12px;color:var(--text2)">Relationships</span><a href="#components">Site · North Plant</a><a href="#components">Region · Sump zone, Wet area</a><a href="#components">Heard by · gw-roof-east, gw-yard</a></div>
+        </div>
+      </div>
+      <div style="font-size:12px;line-height:16px;color:var(--text2)">The same panel opens from tables, the map and events, so the user keeps their place. Technical details sit in the last tab.</div>
+    </div>
+
+    <div style="display:flex;flex-direction:column;gap:24px">
+      <div style="display:flex;flex-direction:column;gap:12px">
+        <div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font-size:16px;font-weight:600">Structured workflow</span><span style="font-size:12px;color:var(--text2)">ProgressIndicator · IBM Products Tearsheet</span></div>
+        <div style="background:var(--layer);padding:24px;display:flex;flex-direction:column;gap:24px">
+          <div style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px">
+            <div style="display:flex;flex-direction:column;gap:8px"><div style="height:2px;background:var(--interactive)"></div><span style="display:flex;gap:6px;font-size:14px"><cb-icon name="checkmark-outline" style="color:var(--interactive)"></cb-icon>Gateway</span></div>
+            <div style="display:flex;flex-direction:column;gap:8px"><div style="height:2px;background:var(--interactive)"></div><span style="display:flex;gap:6px;font-size:14px"><cb-icon name="checkmark-outline" style="color:var(--interactive)"></cb-icon>Discover</span></div>
+            <div style="display:flex;flex-direction:column;gap:8px"><div style="height:2px;background:var(--interactive)"></div><span style="display:flex;gap:6px;font-size:14px;font-weight:600"><cb-icon name="incomplete" style="color:var(--interactive)"></cb-icon>Identify &amp; name</span></div>
+            <div style="display:flex;flex-direction:column;gap:8px"><div style="height:2px;background:var(--border-strong)"></div><span style="display:flex;gap:6px;font-size:14px;color:var(--text2)"><cb-icon name="circle-dash" style="color:var(--text2)"></cb-icon>Place</span></div>
+            <div style="display:flex;flex-direction:column;gap:8px"><div style="height:2px;background:var(--border-strong)"></div><span style="display:flex;gap:6px;font-size:14px;color:var(--text2)"><cb-icon name="circle-dash" style="color:var(--text2)"></cb-icon>Provision</span></div>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:24px">
+            <div style="display:flex;flex-direction:column;gap:8px"><span style="font-size:12px;letter-spacing:.32px;color:var(--text2)">Name</span><div style="height:40px;background:var(--field);border-bottom:1px solid var(--border-strong);display:flex;align-items:center;padding:0 16px;font-size:14px">Cold room T-15</div><span style="font-size:12px;color:var(--helper)">Shown everywhere instead of the BLE address</span></div>
+            <div style="display:flex;flex-direction:column;gap:8px"><span style="font-size:12px;letter-spacing:.32px;color:var(--text2)">Device profile</span><div style="height:40px;background:var(--field);border-bottom:2px solid var(--err);display:flex;align-items:center;justify-content:space-between;padding:0 16px;font-size:14px;color:var(--helper)">Choose a profile<span style="display:flex;gap:8px"><cb-icon name="warning-filled" style="color:var(--err)"></cb-icon><cb-icon name="chevron-down" style="color:var(--text)"></cb-icon></span></div><span style="font-size:12px;color:var(--err)">Select a profile to see supported measurements</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:12px">
+        <div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font-size:16px;font-weight:600">Page states</span><span style="font-size:12px;color:var(--text2)">DataTableSkeleton · IBM Products EmptyState</span></div>
+        <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px">
+          <div style="background:var(--layer);padding:16px;display:flex;flex-direction:column;gap:10px;min-height:200px"><span style="font-size:12px;color:var(--text2)">Loading</span><div style="height:16px;width:60%;background:var(--skel);animation:skel 1.6s infinite"></div><div style="height:12px;width:90%;background:var(--skel);animation:skel 1.6s infinite"></div><div style="height:12px;width:80%;background:var(--skel);animation:skel 1.6s infinite"></div><div style="height:12px;width:85%;background:var(--skel);animation:skel 1.6s infinite"></div><div style="height:12px;width:50%;background:var(--skel);animation:skel 1.6s infinite"></div></div>
+          <div style="background:var(--layer);padding:16px;display:flex;flex-direction:column;gap:8px;min-height:200px"><span style="font-size:12px;color:var(--text2)">Empty</span><cb-icon name="floorplan" size="32" style="color:var(--text2);margin-top:8px"></cb-icon><span style="font-size:16px;line-height:22px">No buildings yet</span><span style="font-size:13px;line-height:18px;color:var(--text2)">Add a building to start placing devices in North Plant.</span><a href="#components" style="font-size:14px;margin-top:auto">Add building</a></div>
+          <div style="background:var(--layer);padding:16px;display:flex;flex-direction:column;gap:8px;min-height:200px"><span style="font-size:12px;color:var(--text2)">Error</span><cb-icon name="error" size="32" style="color:var(--err);margin-top:8px"></cb-icon><span style="font-size:16px;line-height:22px">Couldn't load gateways</span><span style="font-size:13px;line-height:18px;color:var(--text2)">The Things Stack didn't respond. Nothing was changed.</span><a href="#components" style="font-size:14px;margin-top:auto">Try again</a></div>
+          <div style="background:var(--layer);padding:16px;display:flex;flex-direction:column;gap:8px;min-height:200px"><span style="font-size:12px;color:var(--text2)">No permission</span><cb-icon name="locked" size="32" style="color:var(--text2);margin-top:8px"></cb-icon><span style="font-size:16px;line-height:22px">You can view this site but not edit it</span><span style="font-size:13px;line-height:18px;color:var(--text2)">Editing premises needs the "Edit application" right. Ask an admin of North Plant.</span><span style="font-family:'IBM Plex Mono',monospace;font-size:11px;color:var(--helper);margin-top:auto">RIGHT_APPLICATION_SETTINGS_BASIC</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;theme&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;white&quot;,&quot;g100&quot;],&quot;default&quot;:&quot;white&quot;,&quot;tsType&quot;:&quot;'white'|'g100'&quot;}}">
+class Component extends DCLogic {
+  state = { theme: null };
+  renderVals() {
+    const theme = this.state.theme ?? this.props.theme ?? 'white';
+    const W = theme === 'white';
+    const R = (v, i, c, l, m, w, k, p) => ({ v, i, c, l, m, w, k, p: !!p });
+    const ok = 'var(--ok)', warn = 'var(--warn)', cau = 'var(--caution)', err = 'var(--err)', inf = 'var(--info)', neu = 'var(--neutral)', t2 = 'var(--text2)';
+    const matrix = [
+      { dim: 'Connectivity', note: 'Can Pulse reach the resource through its network path?', rows: [
+        R('Online', 'connection-signal', ok, 'Online', 'Messages arriving within the expected interval.', 'Last uplink or gateway status within interval', 'Quiet'),
+        R('Intermittent', 'connection-signal', cau, 'Intermittent · 3 of 6 received', 'Some expected messages are missing.', 'Missed-message ratio above threshold', 'Moderate', 1),
+        R('Offline', 'connection-signal-off', err, 'Offline for 3 h', 'No contact beyond the expected interval.', 'N consecutive intervals missed', 'High', 1),
+        R('Never seen', 'circle-dash', neu, 'Not yet connected', 'Registered, but no traffic has ever been received.', 'No first uplink / gateway status', 'Quiet'),
+        R('Unknown', 'unknown-filled', neu, 'Connectivity unknown', 'Pulse cannot determine reachability.', 'Pulse ↔ TTS event stream interrupted', 'Moderate') ] },
+      { dim: 'Data freshness', note: 'Per measurement, not per device.', rows: [
+        R('Current', 'checkmark-outline', ok, 'Updated 1 min ago', 'Latest value received within its expected interval.', 'Age ≤ expected interval', 'Quiet'),
+        R('Stale', 'time', cau, '42 min old', 'Last known value kept, but may no longer be true.', 'Age > expected interval × factor', 'Moderate', 1),
+        R('Unavailable', 'misuse-outline', neu, 'No value', 'Device reported that it cannot provide this value.', 'Explicit sensor error / null in payload', 'Moderate'),
+        R('Unknown', 'unknown', neu, 'Unknown', 'No basis to state a value (never received, or undecodable).', 'No sample, or formatter failed', 'Moderate') ] },
+      { dim: 'Health', note: 'Condition of the device or of the process it measures.', rows: [
+        R('Normal', 'checkmark-filled', ok, 'Normal', 'Within thresholds; no fault reported.', 'Thresholds from device capability profile', 'Quiet'),
+        R('Warning', 'warning-alt-filled', warn, 'Above limit 8.0 °C', 'Deviation that needs attention soon.', 'Value outside warning threshold / low battery', 'Moderate', 1),
+        R('Fault', 'error-filled', err, 'Fault: sensor open circuit', 'Device reports a fault or value outside critical bounds.', 'Fault flag / critical threshold', 'High', 1),
+        R('Unknown', 'unknown-filled', neu, 'Health unknown', 'Not enough current data to judge.', 'Inputs stale or unavailable', 'Moderate') ] },
+      { dim: 'Operating state', note: 'Physical state as reported by the device. Defined by capability.', rows: [
+        R('Reported', 'circle-filled', t2, 'Running', 'Last state reported by the device.', 'State field present in latest uplink', 'Quiet'),
+        R('Transitioning', 'in-progress', inf, 'Opening', 'Device reports an intermediate state.', 'Capability defines transitional states', 'Quiet'),
+        R('Differs from requested', 'pending-filled', inf, 'Requested Open · reported Closed', 'A command is outstanding; both states are shown.', 'Requested ≠ latest reported', 'Moderate'),
+        R('Not reported', 'circle-dash', neu, 'State not reported', 'Device has no state report yet.', 'No state sample', 'Quiet') ] },
+      { dim: 'Command execution', note: 'Only a matching reported state confirms a command.', rows: [
+        R('Requested', 'pending-filled', inf, 'Requested by M. Jansen', 'Accepted by Pulse; not yet handed to TTS.', 'User submits', 'Quiet'),
+        R('Queued', 'time', inf, 'Queued · next downlink window', 'Downlink queued in TTS (Class A waits for an uplink).', 'TTS downlink queued event', 'Quiet'),
+        R('Transmitted', 'send', inf, 'Transmitted · awaiting report', 'Sent over the air. Not proof of execution.', 'TTS downlink sent / ack event', 'Quiet'),
+        R('Confirmed', 'checkmark-filled', ok, 'Confirmed · reported Open', 'Device reports the requested state.', 'Reported = requested', 'Quiet'),
+        R('Mismatch', 'warning-alt-filled', warn, 'Reported Closed after command', 'Device reported, but not the requested state.', 'Report received ≠ requested', 'Moderate'),
+        R('Outcome unknown', 'unknown-filled', cau, 'Not confirmed after 2 uplinks', 'No evidence either way.', 'Confirmation window elapsed', 'High', 1),
+        R('Failed', 'error-filled', err, 'Failed: queue full', 'Rejected by Pulse, TTS or device.', 'Error from any stage', 'High'),
+        R('Cancelled', 'close-outline', neu, 'Cancelled / superseded', 'Withdrawn before transmission or replaced by a newer command.', 'User cancels / newer request', 'Quiet') ] },
+      { dim: 'BLE provisioning', note: 'Per BLE device; identity independent of gateway.', rows: [
+        R('Discovered', 'bluetooth', inf, 'Discovered via IG-03', 'Seen by an intermediate gateway; not part of the network.', 'Gateway discovery report', 'Quiet', 1),
+        R('Provisioning', 'in-progress', inf, 'Provisioning · step 2 of 3', 'Secure pairing / bonding in progress.', 'Provisioning job active', 'Quiet', 1),
+        R('Provisioned', 'checkmark-filled', ok, 'Provisioned · via IG-03', 'Authorized member of the network.', 'Gateway confirms bond', 'Quiet'),
+        R('Reassociating', 'renew', inf, 'Moving IG-03 → IG-05', 'Changing intermediate gateway; identity unchanged.', 'Association change requested', 'Quiet', 1),
+        R('Decommissioning', 'in-progress', neu, 'Decommissioning', 'Removal of credentials in progress.', 'Decommission job active', 'Quiet'),
+        R('Decommissioned', 'circle-dash', neu, 'Decommissioned', 'No longer authorized. Record kept.', 'Gateway confirms removal', 'Quiet'),
+        R('Failed', 'error-filled', err, 'Provisioning failed: pairing timeout', 'Job ended without confirmation.', 'Job error / timeout', 'High') ] },
+      { dim: 'Blueprint processing', note: 'Runs in the background; never blocks editing.', rows: [
+        R('Queued', 'time', neu, 'Queued', 'Uploaded; waiting for a worker.', 'Job created', 'Quiet'),
+        R('Processing', 'in-progress', inf, 'Extracting regions…', 'Interpretation running.', 'Worker started', 'Quiet'),
+        R('Needs review', 'warning-alt-filled', warn, '14 candidate regions to review', 'Candidates found. Must be reviewed before use.', 'Job finished with candidates', 'Moderate'),
+        R('Ready', 'checkmark-filled', ok, 'Ready', 'Display asset and geometry accepted.', 'User accepts / no candidates required', 'Quiet'),
+        R('Failed', 'error-filled', err, "Couldn't read DXF entities", 'Original kept; manual drawing still possible.', 'Job error', 'High') ] },
+      { dim: 'Access', note: 'From TTS rights. Presentation only until phase 4.', rows: [
+        R('Full', 'checkmark-outline', t2, '(no indicator)', 'User can view and change.', 'Rights include write', 'Quiet'),
+        R('Read-only', 'view', neu, 'View only', 'Controls disabled with explanation.', 'Read rights only', 'Quiet'),
+        R('No access', 'locked', neu, 'No access', 'Resource hidden or explained in context.', 'No rights', 'Quiet') ] }
+    ];
+    const freshCols = [
+      { t: 'Current', i: 'checkmark-outline', c: ok }, { t: 'Stale', i: 'time', c: cau },
+      { t: 'Unavailable', i: 'misuse-outline', c: neu }, { t: 'Unknown', i: 'unknown', c: neu }];
+    const na = { t: 'Not possible', bg: 'var(--bg)', fg: 'var(--disabled)' };
+    const C = t => ({ t, bg: 'var(--layer)', fg: 'var(--text)' });
+    const combo = [
+      { t: 'Online', i: 'connection-signal', c: ok, cells: [C('Live value'), C('Connected, but this value hasn\'t updated for 42 min'), C('Connected; sensor reports no value'), C('Connected; value not decodable')] },
+      { t: 'Intermittent', i: 'connection-signal', c: cau, cells: [C('Fresh value; link unreliable'), C('Last value 42 min old; link unreliable'), C('No value; link unreliable'), C('Value unknown; link unreliable')] },
+      { t: 'Offline', i: 'connection-signal-off', c: err, cells: [na, C('Last known value from 3 h ago'), C('No value before going offline'), C('Offline; value never known')] },
+      { t: 'Never seen', i: 'circle-dash', c: neu, cells: [na, na, na, C('Waiting for first report')] },
+      { t: 'Unknown', i: 'unknown-filled', c: neu, cells: [C('Value current on receipt; live updates interrupted'), C('42 min old; live updates interrupted'), C('No value; live updates interrupted'), C('Live updates interrupted')] }];
+    const fresh = [
+      { v: '9.4', vc: 'var(--text)', u: '°C', si: 'checkmark-outline', sc: ok, st: 'Updated 1 min ago' },
+      { v: '9.4', vc: 'var(--text2)', u: '°C', si: 'time', sc: cau, st: '42 min old · expected every 10 min' },
+      { v: '—', vc: 'var(--text2)', u: '', si: 'misuse-outline', sc: neu, st: 'No value · sensor unavailable' },
+      { v: 'Unknown', vc: 'var(--text2)', u: '', si: 'unknown', sc: neu, st: 'No value received' }];
+    const health = [
+      { h: 'Normal', show: false },
+      { h: 'Warning', show: true, hi: 'warning-alt-filled', hc: warn, ht: 'Above limit 8.0 °C' },
+      { h: 'Fault', show: true, hi: 'error-filled', hc: err, ht: 'Fault: probe disconnected' }];
+    const tiles = health.map(h => ({ h: h.h, cells: fresh.map((f, i) => {
+      const unk = i >= 2 && h.show;
+      return { ...f, showHealth: h.show, hi: unk ? 'unknown-filled' : h.hi, hc: unk ? neu : h.hc,
+        ht: unk ? (h.h === 'Fault' ? 'Last fault report: probe disconnected' : 'Last health: above limit (may have changed)') : (i === 1 && h.show ? h.ht + ' (as of 42 min ago)' : h.ht) };
+    }) }));
+    return {
+      theme, matrix, freshCols, combo, tiles,
+      setWhite: () => this.setState({ theme: 'white' }), setDark: () => this.setState({ theme: 'g100' }),
+      whiteBg: W ? 'var(--text)' : 'transparent', whiteFg: W ? 'var(--bg)' : 'var(--text)',
+      darkBg: W ? 'transparent' : 'var(--text)', darkFg: W ? 'var(--text)' : 'var(--bg)'
+    };
+  }
+}
+
+</script>
+</body>
+</html>

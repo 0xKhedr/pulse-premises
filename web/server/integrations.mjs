@@ -1,10 +1,9 @@
-import { env, flag } from './config.mjs';
-import { ApiError, check } from './errors.mjs';
+import { env } from './config.mjs';
+import { check } from './errors.mjs';
 import { devicePath, enc, isNotFound, tts, TtsError } from './tts.mjs';
 
 // Multi-component TTS operations that Pulse performs for the signed-in user
-// (registering a device it provisions, setting the formatter of its profile),
-// and the optional ThingsBoard mirror.
+// (registering a device it provisions, setting the formatter of its profile).
 
 const lorawan = () => ({
   lorawan_version: env('LORAWAN_VERSION', 'MAC_V1_0_3'),
@@ -72,36 +71,4 @@ export async function deleteDevice(session, applicationId, deviceId) {
   for (const component of ['as', 'ns', 'js', '']) {
     try { await tts(session, 'DELETE', devicePath(applicationId, deviceId, component)); } catch (error) { if (!isNotFound(error)) throw error; }
   }
-}
-
-// --- ThingsBoard (optional mirror of devices and telemetry) ---
-const tbKey = Symbol.for('pulse.thingsboard.token');
-const tbUrl = () => env('THINGSBOARD_URL', 'http://localhost:8080').replace(/\/$/, '');
-async function tbToken(force = false) {
-  const cached = globalThis[tbKey];
-  if (!force && cached?.expires > Date.now()) return cached.token;
-  const response = await fetch(`${tbUrl()}/api/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: env('TB_USERNAME', 'tenant@thingsboard.org'), password: env('TB_PASSWORD', 'tenant') }), signal: AbortSignal.timeout(10000) });
-  if (!response.ok) throw new ApiError('unavailable', 'thingsboard_unavailable', `ThingsBoard returned HTTP ${response.status}`);
-  const { token } = await response.json();
-  globalThis[tbKey] = { token, expires: Date.now() + 7200000 };
-  return token;
-}
-async function tbRequest(method, path, body, retry = true) {
-  const token = await tbToken(!retry);
-  const response = await fetch(`${tbUrl()}${path}`, { method, headers: { 'X-Authorization': `Bearer ${token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(15000) });
-  if (response.status === 401 && retry) return tbRequest(method, path, body, false);
-  if (response.status === 404) return null;
-  if (!response.ok) throw new ApiError('unavailable', 'thingsboard_unavailable', `ThingsBoard returned HTTP ${response.status}`);
-  return response.status === 204 ? {} : response.json().catch(() => ({}));
-}
-/** Mirrors a device (and optionally a telemetry sample) to ThingsBoard when enabled. */
-export async function syncThingsBoard(device, telemetry, profile, place = {}) {
-  if (!flag('THINGSBOARD_ENABLED')) return false;
-  let remote = await tbRequest('GET', `/api/tenant/devices?deviceName=${enc(device.device_id)}`);
-  if (!remote) remote = await tbRequest('POST', '/api/device', { name: device.device_id, type: profile?.tb_device_profile_name || profile?.node_type || 'default', label: device.name });
-  const id = remote?.id?.id;
-  if (!id) return false;
-  await tbRequest('POST', `/api/plugins/telemetry/DEVICE/${enc(id)}/SERVER_SCOPE`, { device_id: device.device_id, application_id: device.application_id, ...place, profile_code: profile?.profile_code, profile_version: profile?.profile_version });
-  if (telemetry) await tbRequest('POST', `/api/plugins/telemetry/DEVICE/${enc(id)}/timeseries/ANY`, telemetry);
-  return true;
 }

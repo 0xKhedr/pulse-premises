@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<meta name="design_doc_mode" content="canvas">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@300;400;600&display=swap" rel="stylesheet">
+<script src="./carbon-icon.js"></script>
+<style>
+:root,[data-theme="white"]{--bg:#ffffff;--layer:#f4f4f4;--layer2:#ffffff;--layer-hover:#e8e8e8;--accent:#e0e0e0;--field:#f4f4f4;--border:#e0e0e0;--border-strong:#8d8d8d;--text:#161616;--text2:#525252;--helper:#6f6f6f;--disabled:#a8a8a8;--interactive:#0f62fe;--link:#0f62fe;--err:#da1e28;--ok:#24a148;--warn:#f1c21b;--caution:#ff832b;--info:#0043ce;--neutral:#8d8d8d;--g-bg:#e0e0e0;--g-fg:#161616;--b-bg:#d0e2ff;--b-fg:#0043ce;--p-bg:#e8daff;--p-fg:#6929c4;--o-bg:#ffd9be;--o-fg:#8a3800;--t-bg:#9ef0f0;--t-fg:#005d5d;--n-info:#edf5ff;--n-warn:#fcf4d6;--sel:#e0e0e0;--map:#f4f4f4;--map-room:#ffffff;--map-line:#a8a8a8}
+[data-theme="g100"]{--bg:#161616;--layer:#262626;--layer2:#393939;--layer-hover:#333333;--accent:#393939;--field:#262626;--border:#393939;--border-strong:#6f6f6f;--text:#f4f4f4;--text2:#c6c6c6;--helper:#a8a8a8;--disabled:#6f6f6f;--interactive:#4589ff;--link:#78a9ff;--err:#fa4d56;--ok:#42be65;--warn:#f1c21b;--caution:#ff832b;--info:#4589ff;--neutral:#8d8d8d;--g-bg:#525252;--g-fg:#e0e0e0;--b-bg:#0043ce;--b-fg:#d0e2ff;--p-bg:#6929c4;--p-fg:#e8daff;--o-bg:#8a3800;--o-fg:#ffd9be;--t-bg:#005d5d;--t-fg:#9ef0f0;--n-info:#1f2533;--n-warn:#2c2a20;--sel:#393939;--map:#0b0b0b;--map-room:#1c1c1c;--map-line:#525252}
+body{margin:0;background:#a8a8a8;font-family:'IBM Plex Sans',system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:var(--link,#0f62fe);text-decoration:none}a:hover{text-decoration:underline}
+</style>
+</helmet>
+
+<section data-theme="{{ theme }}" data-screen-label="Spatial workspace (1g)" style="background:var(--bg);color:var(--text);padding:48px;display:flex;flex-direction:column;gap:32px;width:max-content">
+  <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:32px">
+    <div style="display:flex;flex-direction:column;gap:8px;max-width:1000px">
+      <div style="font-size:12px;letter-spacing:.32px;color:var(--text2)">Pulse Premises · Visual component plan · Part 2 of 2</div>
+      <div style="font-size:42px;line-height:50px;font-weight:300">Spatial workspace</div>
+      <div style="font-size:16px;line-height:24px;color:var(--text2);text-wrap:pretty">Selected OpenLayers spatial workspace layout (1g) on Assembly Hall, Ground floor: a prepared blueprint layer, two overlapping regions and a live marker layer. Each layer toggles on its own, and the map instance stays mounted when panels open or close.</div>
+    </div>
+    <div style="display:flex;border:1px solid var(--border-strong)">
+      <button onClick="{{ setWhite }}" style="height:40px;padding:0 16px;border:none;font:inherit;font-size:14px;cursor:pointer;background:{{ whiteBg }};color:{{ whiteFg }}">White</button>
+      <button onClick="{{ setDark }}" style="height:40px;padding:0 16px;border:none;font:inherit;font-size:14px;cursor:pointer;background:{{ darkBg }};color:{{ darkFg }}">Gray 100</button>
+    </div>
+  </div>
+
+  <div style="display:flex;gap:40px;align-items:flex-start">
+
+    <div id="1g" style="display:flex;flex-direction:column;gap:12px;width:1440px">
+      <div style="display:flex;align-items:center;gap:12px"><span style="display:inline-flex;align-items:center;justify-content:center;height:24px;min-width:32px;padding:0 8px;background:var(--interactive);color:#fff;font-size:12px;font-weight:600">1g</span><span style="font-size:16px;font-weight:600">Tree · map · inspector</span><span style="font-size:14px;color:var(--text2)">A three-pane workspace with fixed panels and a predictable layout. The hierarchy is always visible. Best for setup and editing.</span></div>
+      <div style="width:1440px;height:900px;display:flex;flex-direction:column;border:1px solid var(--border);overflow:hidden;background:var(--bg)">
+        <div style="height:48px;flex:none;background:#161616;color:#f4f4f4;display:flex;align-items:center;border-bottom:1px solid #393939;font-size:14px">
+          <span style="width:48px;height:48px;display:flex;align-items:center;justify-content:center"><cb-icon name="menu" size="20"></cb-icon></span>
+          <span style="padding-right:16px"><b style="font-weight:600">Pulse</b> Premises</span>
+          <span style="height:48px;display:flex;align-items:center;gap:8px;padding:0 16px;border-left:1px solid #393939;color:#c6c6c6">North Plant<cb-icon name="chevron-down"></cb-icon></span>
+          <span style="flex:1"></span>
+          <span style="display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 8px;border-radius:24px;font-size:12px;background:#393939;color:#f4f4f4;margin-right:8px"><cb-icon name="information" size="14"></cb-icon>Demo data</span>
+          <span style="width:48px;height:48px;display:flex;align-items:center;justify-content:center"><cb-icon name="search" size="20"></cb-icon></span>
+          <span style="width:48px;height:48px;display:flex;align-items:center;justify-content:center"><cb-icon name="help" size="20"></cb-icon></span>
+          <span style="width:48px;height:48px;display:flex;align-items:center;justify-content:center"><cb-icon name="user-avatar" size="20"></cb-icon></span>
+        </div>
+        <div style="flex:1;display:flex;min-height:0">
+          <div style="width:48px;flex:none;background:var(--layer);border-right:1px solid var(--border);display:flex;flex-direction:column;align-items:center;padding-top:8px;gap:4px;color:var(--text2)">
+            <span style="width:48px;height:40px;display:flex;align-items:center;justify-content:center"><cb-icon name="dashboard" size="20"></cb-icon></span>
+            <span style="width:48px;height:40px;display:flex;align-items:center;justify-content:center;background:var(--sel);color:var(--text);box-shadow:inset 3px 0 0 var(--interactive)"><cb-icon name="floorplan" size="20"></cb-icon></span>
+            <span style="width:48px;height:40px;display:flex;align-items:center;justify-content:center"><cb-icon name="iot-platform" size="20"></cb-icon></span>
+            <span style="width:48px;height:40px;display:flex;align-items:center;justify-content:center"><cb-icon name="router" size="20"></cb-icon></span>
+            <span style="width:48px;height:40px;display:flex;align-items:center;justify-content:center"><cb-icon name="bluetooth" size="20"></cb-icon></span>
+            <span style="width:48px;height:40px;display:flex;align-items:center;justify-content:center"><cb-icon name="activity" size="20"></cb-icon></span>
+          </div>
+          <div style="width:280px;flex:none;background:var(--layer);border-right:1px solid var(--border);display:flex;flex-direction:column">
+            <div style="padding:16px;display:flex;flex-direction:column;gap:12px;border-bottom:1px solid var(--border)">
+              <span style="font-size:16px;font-weight:600">Premises</span>
+              <div style="height:32px;background:var(--layer2);border-bottom:1px solid var(--border-strong);display:flex;align-items:center;gap:8px;padding:0 12px;font-size:14px;color:var(--helper)"><cb-icon name="search" style="color:var(--text2)"></cb-icon>Find a place or device</div>
+            </div>
+            <div style="flex:1;padding:8px 0;font-size:14px;display:flex;flex-direction:column">
+              <div style="height:32px;display:flex;align-items:center;gap:6px;padding-left:12px"><cb-icon name="caret-down"></cb-icon><cb-icon name="location" style="color:var(--text2)"></cb-icon>North Plant</div>
+              <div style="height:32px;display:flex;align-items:center;gap:6px;padding-left:32px"><cb-icon name="caret-down"></cb-icon><cb-icon name="building" style="color:var(--text2)"></cb-icon>Assembly Hall</div>
+              <div style="height:32px;display:flex;align-items:center;gap:6px;padding-left:52px;background:var(--sel);box-shadow:inset 3px 0 0 var(--interactive);font-weight:600"><cb-icon name="caret-down"></cb-icon><cb-icon name="floorplan" style="color:var(--text2)"></cb-icon><span style="flex:1">Ground floor</span><cb-icon name="warning-alt-filled" style="color:var(--warn);margin-right:12px"></cb-icon></div>
+              <div style="height:32px;display:flex;align-items:center;gap:6px;padding-left:92px;color:var(--text2)">Cold store<span style="flex:1"></span><cb-icon name="warning-alt-filled" style="color:var(--warn);margin-right:12px"></cb-icon></div>
+              <div style="height:32px;display:flex;align-items:center;gap:6px;padding-left:92px;color:var(--text2)">Production line</div>
+              <div style="height:32px;display:flex;align-items:center;gap:6px;padding-left:92px;color:var(--text2)">Packing</div>
+              <div style="height:32px;display:flex;align-items:center;gap:6px;padding-left:92px;color:var(--text2)">Loading dock<span style="flex:1"></span><cb-icon name="connection-signal-off" style="color:var(--err);margin-right:12px"></cb-icon></div>
+              <div style="height:32px;display:flex;align-items:center;gap:6px;padding-left:52px"><cb-icon name="caret-right"></cb-icon><cb-icon name="floorplan" style="color:var(--text2)"></cb-icon>Mezzanine</div>
+              <div style="height:32px;display:flex;align-items:center;gap:6px;padding-left:32px"><cb-icon name="caret-right"></cb-icon><cb-icon name="building" style="color:var(--text2)"></cb-icon>Pump House</div>
+              <div style="height:32px;display:flex;align-items:center;gap:6px;padding-left:32px"><cb-icon name="caret-right"></cb-icon><cb-icon name="tree-view" style="color:var(--text2)"></cb-icon>Yard (outdoor)</div>
+            </div>
+            <div style="border-top:1px solid var(--border);padding:16px;display:flex;flex-direction:column;gap:10px;font-size:14px">
+              <span style="font-size:12px;letter-spacing:.32px;color:var(--text2)">Layers</span>
+              <span style="display:flex;align-items:center;gap:8px"><cb-icon name="checkbox-checked-filled"></cb-icon>Blueprint</span>
+              <span style="display:flex;align-items:center;gap:8px"><cb-icon name="checkbox-checked-filled"></cb-icon>Regions (2)</span>
+              <span style="display:flex;align-items:center;gap:8px"><cb-icon name="checkbox-checked-filled"></cb-icon>Devices &amp; gateways (9)</span>
+              <span style="display:flex;align-items:center;gap:8px;color:var(--text2)"><cb-icon name="checkbox"></cb-icon>Coverage (gateway links)</span>
+            </div>
+          </div>
+          <div style="flex:1;min-width:0;display:flex;flex-direction:column">
+            <div style="height:48px;flex:none;display:flex;align-items:center;background:var(--layer);border-bottom:1px solid var(--border)">
+              <span style="display:flex;padding:0 8px"><span style="width:40px;height:40px;display:flex;align-items:center;justify-content:center;background:var(--sel)"><cb-icon name="cursor-1" size="20"></cb-icon></span><span style="width:40px;height:40px;display:flex;align-items:center;justify-content:center"><cb-icon name="draw" size="20"></cb-icon></span><span style="width:40px;height:40px;display:flex;align-items:center;justify-content:center"><cb-icon name="location" size="20"></cb-icon></span><span style="width:40px;height:40px;display:flex;align-items:center;justify-content:center"><cb-icon name="move" size="20"></cb-icon></span></span>
+              <span style="width:1px;height:24px;background:var(--border)"></span>
+              <span style="padding:0 16px;font-size:14px;color:var(--text2)">North Plant / Assembly Hall / <span style="color:var(--text)">Ground floor</span></span>
+              <span style="flex:1"></span>
+              <span style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text2);padding-right:16px"><cb-icon name="checkmark-outline" size="14" style="color:var(--ok)"></cb-icon>Live · updated 10:42:31</span>
+            </div>
+            <div style="flex:1;position:relative;min-height:0">
+              <dc-import name="Floor Map" selected="T-14" labels="exceptions" hint-size="100%,100%" style="position:absolute;inset:0"></dc-import>
+              <div style="position:absolute;right:16px;bottom:16px;display:flex;flex-direction:column;background:var(--layer2);box-shadow:0 2px 6px rgba(0,0,0,.2)"><span style="width:40px;height:40px;display:flex;align-items:center;justify-content:center;border-bottom:1px solid var(--border)"><cb-icon name="add" size="20"></cb-icon></span><span style="width:40px;height:40px;display:flex;align-items:center;justify-content:center;border-bottom:1px solid var(--border)"><cb-icon name="subtract" size="20"></cb-icon></span><span style="width:40px;height:40px;display:flex;align-items:center;justify-content:center"><cb-icon name="center-to-fit" size="20"></cb-icon></span></div>
+            </div>
+          </div>
+          <div style="width:360px;flex:none;background:var(--layer);border-left:1px solid var(--border);display:flex;flex-direction:column">
+            <div style="padding:16px 16px 0;display:flex;flex-direction:column;gap:4px">
+              <div style="display:flex;justify-content:space-between"><span style="font-size:12px;color:var(--text2)">End device · BLE via IG-03</span><cb-icon name="close" size="20"></cb-icon></div>
+              <span style="font-size:20px;line-height:28px">Cold room T-14</span>
+              <span style="font-size:12px;color:var(--text2)">Cold store · Region: Cold chain zone</span>
+            </div>
+            <div style="display:flex;margin-top:12px;border-bottom:1px solid var(--border);font-size:14px"><span style="padding:12px 16px;border-bottom:2px solid var(--interactive);font-weight:600">Overview</span><span style="padding:12px 16px;color:var(--text2)">Events</span><span style="padding:12px 16px;color:var(--text2)">Technical</span></div>
+            <div style="padding:16px;display:flex;flex-direction:column;gap:16px">
+              <div style="display:flex;gap:8px"><cb-icon name="warning-alt-filled" size="20" style="color:var(--warn)"></cb-icon><span style="display:flex;flex-direction:column;font-size:14px;line-height:18px"><span style="font-weight:600">Temperature above limit</span><span style="font-size:12px;color:var(--text2)">Connected · last reading 42 min old</span></span></div>
+              <div style="background:var(--layer2);padding:16px;display:flex;flex-direction:column;gap:6px">
+                <span style="font-size:12px;color:var(--text2)">Temperature</span>
+                <span style="display:flex;align-items:baseline;gap:4px"><span style="font-size:32px;font-weight:300;color:var(--text2)">9.4</span><span style="font-size:14px;color:var(--text2)">°C</span></span>
+                <span style="font-size:12px">Above limit 8.0 °C (as of 42 min ago)</span>
+                <span style="display:flex;gap:6px;align-items:center;font-size:12px;color:var(--text2)"><cb-icon name="time" size="14" style="color:var(--caution)"></cb-icon>42 min old · expected every 10 min</span>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--border)">
+                <div style="background:var(--layer2);padding:12px;display:flex;flex-direction:column;gap:2px"><span style="font-size:12px;color:var(--text2)">Humidity</span><span style="font-size:20px">71 <span style="font-size:12px;color:var(--text2)">%RH</span></span></div>
+                <div style="background:var(--layer2);padding:12px;display:flex;flex-direction:column;gap:2px"><span style="font-size:12px;color:var(--text2)">Battery</span><span style="font-size:20px">64 <span style="font-size:12px;color:var(--text2)">%</span></span></div>
+              </div>
+              <div style="display:flex;gap:8px"><span style="height:40px;padding:0 16px;display:flex;align-items:center;gap:16px;background:#0f62fe;color:#fff;font-size:14px">Open device<cb-icon name="arrow-right" style="color:#fff"></cb-icon></span><span style="height:40px;padding:0 16px;display:flex;align-items:center;gap:12px;color:var(--link);font-size:14px"><cb-icon name="move"></cb-icon>Relocate</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;theme&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;white&quot;,&quot;g100&quot;],&quot;default&quot;:&quot;white&quot;,&quot;tsType&quot;:&quot;'white'|'g100'&quot;}}">
+class Component extends DCLogic {
+  state = { theme: null };
+  renderVals() {
+    const theme = this.state.theme ?? this.props.theme ?? 'white';
+    const W = theme === 'white';
+    return {
+      theme,
+      setWhite: () => this.setState({ theme: 'white' }),
+      setDark: () => this.setState({ theme: 'g100' }),
+      whiteBg: W ? 'var(--text)' : 'transparent',
+      whiteFg: W ? 'var(--bg)' : 'var(--text)',
+      darkBg: W ? 'transparent' : 'var(--text)',
+      darkFg: W ? 'var(--text)' : 'var(--bg)'
+    };
+  }
+}
+
+</script>
+</body>
+</html>

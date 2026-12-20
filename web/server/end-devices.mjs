@@ -7,7 +7,7 @@ import { check, notFound, number } from './errors.mjs';
 import { csv } from './exports.mjs';
 import { deriveDevEui, hex } from './identity.mjs';
 import { ID_PATTERN, newId } from './ids.mjs';
-import { registerDevice, setFormatter, syncThingsBoard } from './integrations.mjs';
+import { registerDevice, setFormatter } from './integrations.mjs';
 import { masked, maskPaths, placementMessage, premisesIndex, resolvePlacement } from './premises.mjs';
 import { profileDetail } from './profiles.mjs';
 import { devicePath, enc, isNotFound, tts } from './tts.mjs';
@@ -137,7 +137,6 @@ export async function assignProfile(context, row, profile) {
       await query('UPDATE pulse.end_devices SET configuration_error=$2 WHERE id=$1', [row.id, error.message?.slice(0, 300) || 'The formatter could not be set in TTS']);
     }
   }
-  void syncThingsBoard(row, null, profile).catch(() => {});
   await audit(context, 'device_profile_changed', 'end_device', row.device_id, { profile_code: profile.profile_code }, row.application_id);
 }
 

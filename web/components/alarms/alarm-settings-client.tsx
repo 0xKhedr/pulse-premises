@@ -1,21 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import Link from 'next/link';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ApiError, pulse, requestJson } from '@/lib/api-client';
 import { useSite } from '@/components/layout/site-context';
 import { listSiteDevices } from '@/components/premises/data';
-
-type AlarmRecipient = {
-  id: string;
-  email: string;
-  enabled: boolean;
-};
-
-type AlarmTemplate = {
-  subject_template: string;
-  body_template: string;
-};
 
 type OverrideDeviceSummary = {
   device_id: string;
@@ -139,16 +127,6 @@ function draftFromRule(rule: DeviceOverrideRule): RuleDraft {
 
 export default function AlarmSettingsClient() {
   const { siteId } = useSite();
-  const [recipients, setRecipients] = useState<AlarmRecipient[]>([]);
-  const [newEmail, setNewEmail] = useState('');
-  const [subjectTemplate, setSubjectTemplate] = useState('');
-  const [bodyTemplate, setBodyTemplate] = useState('');
-  const [loadingSettings, setLoadingSettings] = useState(true);
-  const [settingsError, setSettingsError] = useState('');
-  const [recipientStatus, setRecipientStatus] = useState<StatusMessage>(null);
-  const [templateStatus, setTemplateStatus] = useState<StatusMessage>(null);
-  const [savingRecipient, setSavingRecipient] = useState(false);
-  const [savingTemplate, setSavingTemplate] = useState(false);
 
   const [devices, setDevices] = useState<OverrideDeviceSummary[]>([]);
   const [deviceSearch, setDeviceSearch] = useState('');
@@ -162,26 +140,6 @@ export default function AlarmSettingsClient() {
   const [ruleDrafts, setRuleDrafts] = useState<Record<string, RuleDraft>>({});
   const [ruleStatuses, setRuleStatuses] = useState<Record<string, StatusMessage>>({});
   const [savingRuleCode, setSavingRuleCode] = useState<string | null>(null);
-
-  const loadSettings = useCallback(async () => {
-    setLoadingSettings(true);
-    setSettingsError('');
-    try {
-      const [recData, tmplData] = await Promise.all([
-        requestJson<{ alarm_recipients?: AlarmRecipient[] }>(pulse('alarm_recipients')),
-        requestJson<AlarmTemplate>(pulse('alarm_email_template')),
-      ]);
-      setRecipients(Array.isArray(recData.alarm_recipients) ? recData.alarm_recipients : []);
-      if (tmplData) {
-        setSubjectTemplate(tmplData.subject_template || '');
-        setBodyTemplate(tmplData.body_template || '');
-      }
-    } catch (err) {
-      setSettingsError(getErrorMessage(err, 'Failed to load alarm settings.'));
-    } finally {
-      setLoadingSettings(false);
-    }
-  }, []);
 
   const loadDevices = useCallback(async (silent = false) => {
     if (!siteId) {
@@ -238,10 +196,6 @@ export default function AlarmSettingsClient() {
   }, [siteId]);
 
   useEffect(() => {
-    void loadSettings();
-  }, [loadSettings]);
-
-  useEffect(() => {
     setSelectedDeviceId(null);
     setDeviceDetail(null);
     void loadDevices();
@@ -258,85 +212,6 @@ export default function AlarmSettingsClient() {
         .includes(q),
     );
   }, [devices, deviceSearch]);
-
-  async function handleAddRecipient(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setRecipientStatus(null);
-    const email = newEmail.trim();
-    if (!email) {
-      setRecipientStatus({ tone: 'bad', text: 'Recipient email is required.' });
-      return;
-    }
-    setSavingRecipient(true);
-    try {
-      await requestJson(pulse('alarm_recipients'), {
-        method: 'POST',
-        json: { alarm_recipient: { email } },
-      });
-      setNewEmail('');
-      setRecipientStatus({ tone: 'good', text: 'Recipient added successfully.' });
-      await loadSettings();
-    } catch (err) {
-      setRecipientStatus({ tone: 'bad', text: getErrorMessage(err, 'Failed to add recipient.') });
-    } finally {
-      setSavingRecipient(false);
-    }
-  }
-
-  async function handleToggleRecipient(id: string, enabled: boolean) {
-    setRecipientStatus(null);
-    try {
-      await requestJson(pulse('alarm_recipients', id), {
-        method: 'PUT',
-        json: { alarm_recipient: { enabled }, field_mask: { paths: ['enabled'] } },
-      });
-      setRecipients(prev => prev.map(r => (r.id === id ? { ...r, enabled } : r)));
-      setRecipientStatus({ tone: 'good', text: 'Recipient status updated.' });
-    } catch (err) {
-      setRecipientStatus({ tone: 'bad', text: getErrorMessage(err, 'Failed to update recipient.') });
-      await loadSettings();
-    }
-  }
-
-  async function handleDeleteRecipient(id: string) {
-    setRecipientStatus(null);
-    if (!window.confirm('Delete this recipient?')) return;
-    try {
-      await requestJson(pulse('alarm_recipients', id), { method: 'DELETE' });
-      setRecipientStatus({ tone: 'good', text: 'Recipient deleted.' });
-      await loadSettings();
-    } catch (err) {
-      setRecipientStatus({ tone: 'bad', text: getErrorMessage(err, 'Failed to delete recipient.') });
-    }
-  }
-
-  async function handleSaveTemplate(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setTemplateStatus(null);
-    const subject = subjectTemplate.trim();
-    const body = bodyTemplate.trim();
-    if (!subject || !body) {
-      setTemplateStatus({ tone: 'bad', text: 'Subject and body template are required.' });
-      return;
-    }
-    setSavingTemplate(true);
-    try {
-      await requestJson(pulse('alarm_email_template'), {
-        method: 'PUT',
-        json: {
-          alarm_email_template: {
-            subject_template: subject,
-            body_template: body,
-          },
-        },
-      });
-      setTemplateStatus({ tone: 'good', text: 'Template updated successfully.' });
-    } catch (err) {
-      setTemplateStatus({ tone: 'bad', text: getErrorMessage(err, 'Failed to save template.') });
-    } finally {
-      setSavingTemplate(false);
-    }
-  }
 
   function handleSelectDevice(deviceId: string) {
     setSelectedDeviceId(deviceId);
@@ -493,185 +368,17 @@ export default function AlarmSettingsClient() {
 
   return (
     <>
-      <section className="header">
-        <p className="eyebrow">Operations &amp; alerts</p>
-        <h1>Alarm settings</h1>
-        <p>
-          Manage alarm email recipients, customize notification templates, and configure per-device
-          threshold overrides.
-        </p>
-      </section>
-
       <div className="toolbar">
-        <Link className="btn secondary" href="/admin/alarms">
-          ← Alarm History
-        </Link>
         <button
           type="button"
           className="secondary"
           onClick={() => {
-            void loadSettings();
             void loadDevices();
             if (selectedDeviceId) void loadDeviceRules(selectedDeviceId);
           }}
         >
           Refresh all
         </button>
-      </div>
-
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))',
-          gap: 20,
-          alignItems: 'start',
-          marginBottom: 22,
-        }}
-      >
-        <div className="card">
-          <h2>Recipients</h2>
-          <p>Add, toggle, or remove emails that receive alarm notifications.</p>
-
-          {loadingSettings ? (
-            <div className="empty-state">Loading recipients…</div>
-          ) : settingsError ? (
-            <div className="status bad">
-              {settingsError}
-            </div>
-          ) : recipients.length === 0 ? (
-            <div className="empty-state">No recipients added yet.</div>
-          ) : (
-            <div style={{ display: 'grid', gap: 10, marginBottom: 16 }}>
-              {recipients.map(r => (
-                <div
-                  key={r.id}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 12,
-                    padding: '10px 14px',
-                    borderRadius: 10,
-                    border: '1px solid var(--line)',
-                    background: 'var(--gray-10)',
-                  }}
-                >
-                  <label
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 10,
-                      margin: 0,
-                      minWidth: 0,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={isEnabledTrue(r.enabled)}
-                      onChange={e => void handleToggleRecipient(r.id, e.target.checked)}
-                    />
-                    <strong style={{ wordBreak: 'break-all' }}>{r.email}</strong>
-                  </label>
-                  <button
-                    type="button"
-                    className="danger"
-                    onClick={() => void handleDeleteRecipient(r.id)}
-                  >
-                    Delete
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-
-          <form onSubmit={handleAddRecipient} style={{ display: 'grid', gap: 10 }}>
-            <div className="form-field">
-              <label htmlFor="newEmail">Add Recipient Email</label>
-              <input
-                id="newEmail"
-                type="email"
-                placeholder="example@company.com"
-                value={newEmail}
-                onChange={e => setNewEmail(e.target.value)}
-              />
-            </div>
-            <button type="submit" className="success" disabled={savingRecipient}>
-              {savingRecipient ? 'Adding…' : 'Add Recipient'}
-            </button>
-          </form>
-
-          {recipientStatus && (
-            <div
-              role="status"
-              className={`status ${recipientStatus.tone}`}
-              style={{ marginTop: 12 }}
-            >
-              {recipientStatus.text}
-            </div>
-          )}
-        </div>
-
-        <div className="card">
-          <h2>Email Template</h2>
-          <p>Customize the subject and body used for alarm notification emails.</p>
-
-          <form onSubmit={handleSaveTemplate} style={{ display: 'grid', gap: 12 }}>
-            <div className="form-field">
-              <label htmlFor="subjectTemplate">Subject Template</label>
-              <input
-                id="subjectTemplate"
-                type="text"
-                value={subjectTemplate}
-                onChange={e => setSubjectTemplate(e.target.value)}
-                placeholder="Building alarm: {device_id}"
-              />
-            </div>
-
-            <div className="form-field">
-              <label htmlFor="bodyTemplate">Body Template</label>
-              <textarea
-                id="bodyTemplate"
-                rows={10}
-                value={bodyTemplate}
-                onChange={e => setBodyTemplate(e.target.value)}
-                style={{ fontFamily: 'Consolas, monospace' }}
-              />
-            </div>
-
-            <button className="primary" type="submit" disabled={savingTemplate}>
-              {savingTemplate ? 'Saving…' : 'Save Template'}
-            </button>
-          </form>
-
-          {templateStatus && (
-            <div
-              role="status"
-              className={`status ${templateStatus.tone}`}
-              style={{ marginTop: 12 }}
-            >
-              {templateStatus.text}
-            </div>
-          )}
-
-          <div
-            className="readonly-box"
-            style={{
-              marginTop: 14,
-              padding: 12,
-              borderRadius: 10,
-              border: '1px solid var(--line)',
-              fontSize: 13,
-            }}
-          >
-            <strong>Available variables:</strong>
-            <div style={{ marginTop: 4 }}>
-              <code>{'{device_id}'}</code>, <code>{'{node_type}'}</code>,{' '}
-              <code>{'{site}'}</code>, <code>{'{building}'}</code>, <code>{'{floor}'}</code>, <code>{'{zone}'}</code>, <code>{'{asset}'}</code>,{' '}
-              <code>{'{alarms}'}</code>, <code>{'{telemetry}'}</code>
-            </div>
-          </div>
-        </div>
       </div>
 
       <div className="card">
@@ -682,7 +389,7 @@ export default function AlarmSettingsClient() {
           only — anything left blank keeps following the profile.
         </p>
 
-        <div className="form-field" style={{ maxWidth: 360, marginBottom: 14 }}>
+        <div className="form-field" style={{ maxWidth: 360, marginBottom: 16 }}>
           <label htmlFor="overrideDeviceSearch">Filter devices</label>
           <input
             id="overrideDeviceSearch"
@@ -702,7 +409,7 @@ export default function AlarmSettingsClient() {
         ) : filteredDevices.length === 0 ? (
           <div className="empty-state">No devices found.</div>
         ) : (
-          <div style={{ display: 'grid', gap: 10, marginBottom: 20 }}>
+          <div style={{ display: 'grid', gap: 10, marginBottom: 24 }}>
             {filteredDevices.map(d => {
               const isSelected = d.device_id === selectedDeviceId;
               return (
@@ -753,7 +460,7 @@ export default function AlarmSettingsClient() {
               <div
                 className="warning"
                 style={{
-                  padding: 14,
+                  padding: 16,
                   borderRadius: 10,
                   border: '1px solid',
                   marginBottom: 16,
@@ -812,7 +519,7 @@ export default function AlarmSettingsClient() {
                 defines no alarm rules yet.
               </div>
             ) : (
-              <div style={{ display: 'grid', gap: 14 }}>
+              <div style={{ display: 'grid', gap: 16 }}>
                 {deviceDetail.alarm_rules.map(rule => {
                   const draft = ruleDrafts[rule.rule_code] || draftFromRule(rule);
                   const status = ruleStatuses[rule.rule_code] || null;
@@ -857,7 +564,7 @@ export default function AlarmSettingsClient() {
                           display: 'flex',
                           gap: 24,
                           flexWrap: 'wrap',
-                          margin: '10px 0 14px',
+                          margin: '12px 0 16px',
                           fontSize: 13,
                         }}
                       >

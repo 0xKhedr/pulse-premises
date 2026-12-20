@@ -4,7 +4,7 @@ import Workspace from '@/components/layout/workspace';
 import BleBridgesClient from '@/components/devices/ble-bridges-client';
 
 export const dynamic = 'force-dynamic';
-export const metadata: Metadata = { title: 'Intermediate gateways | Smart Building' };
+export const metadata: Metadata = { title: 'Intermediate gateways | Pulse Premises' };
 
 export default async function BleBridgesPage() {
   const user = await requireUser('/admin/ble-bridges');

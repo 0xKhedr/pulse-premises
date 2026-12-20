@@ -6,7 +6,7 @@ import Workspace from '@/components/layout/workspace';
 import AssetClient from '@/components/premises/asset-client';
 
 export const dynamic = 'force-dynamic';
-export const metadata: Metadata = { title: 'Asset | Smart Building' };
+export const metadata: Metadata = { title: 'Asset | Pulse Premises' };
 
 export default async function AssetPage({ params }: { params: Promise<{ site_id: string; asset_id: string }> }) {
   const { site_id, asset_id } = await params;

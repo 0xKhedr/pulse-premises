@@ -41,26 +41,32 @@ def main() -> int:
         description="Generate the local firmware header for shared LoRaWAN credentials."
     )
     parser.add_argument(
+        "--env-file",
+        type=Path,
+        default=PROJECT_ROOT / "web" / ".env.local",
+        help="Path to the environment file (default: web/.env.local).",
+    )
+    parser.add_argument(
         "--generate-app-key",
         action="store_true",
-        help="Generate a new shared AppKey, save it to .env, and never print it.",
+        help="Generate a new shared AppKey, save it to the env file, and never print it.",
     )
     args = parser.parse_args()
     try:
-        settings = dotenv_values(PROJECT_ROOT / ".env")
+        env_path = args.env_file
+        settings = dotenv_values(env_path)
         join_eui = normalize_hex(settings.get("JOIN_EUI", ""), 16, "JOIN_EUI")
         if args.generate_app_key:
             app_key = secrets.token_hex(16).upper()
-            env_path = PROJECT_ROOT / ".env"
             set_key(str(env_path), "LORAWAN_APP_KEY", app_key, quote_mode="never")
-            print("Generated a new shared AppKey and stored it in .env (value hidden).")
+            print(f"Generated a new shared AppKey and stored it in {env_path} (value hidden).")
         else:
             app_key = normalize_hex(settings.get("LORAWAN_APP_KEY", ""), 32, "LORAWAN_APP_KEY")
         namespace = str(settings.get("DEVEUI_NAMESPACE") or settings.get("TTN_APP_ID") or "smart-building-lora-2")
         namespace_mask = hashlib.sha256(namespace.strip().lower().encode()).digest()[:8].hex().upper()
         content = (
             "#pragma once\n\n"
-            "// Generated from .env; shared by every SBMS LoRaWAN node.\n"
+            "// Generated from web/.env.local; shared by every SBMS LoRaWAN node.\n"
             "#define SBMS_JOIN_EUI_LSB_BYTES \\\n"
             f"{wrap(byte_list(join_eui, reverse=True))}\n\n"
             "#define SBMS_APP_KEY_BYTES \\\n"

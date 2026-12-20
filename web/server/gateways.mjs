@@ -1,11 +1,10 @@
-import { open, stat } from 'node:fs/promises';
+import { timingSafeEqual } from 'node:crypto';
 import { isIP } from 'node:net';
-import path from 'node:path';
 import { RIGHTS, requireRights } from './auth.mjs';
 import { audit } from './audit.mjs';
-import { env, integer, journalDirectory } from './config.mjs';
+import { env, integer, ttsUrl } from './config.mjs';
 import { insert, one, query, transaction, update } from './db.mjs';
-import { check, notFound, number } from './errors.mjs';
+import { ApiError, check, notFound, number } from './errors.mjs';
 import { validId } from './ids.mjs';
 import { maskPaths, placementMessage, premisesIndex, resolvePlacement } from './premises.mjs';
 import { enc, isNotFound, tts } from './tts.mjs';
@@ -13,7 +12,7 @@ import { enc, isNotFound, tts } from './tts.mjs';
 // Pulse's part of a gateway: the site (application) and floor it is placed on.
 // TTS keeps the gateway itself (name, EUI, frequency plan, antennas, status).
 // The inbox lists gateways that tried to connect without being registered,
-// read from the stack's connection journal (see linux/stack-journal.awk).
+// pushed over HTTP from the stack (see thethingsnetwork/scripts/gateway-discovery-webhook.sh).
 
 function gatewayMessage(row, index) {
   return {
@@ -34,8 +33,9 @@ async function requireGateway(context, gatewayId) {
   }
 }
 
-// --- Connection journal ---
-const collector = (globalThis[Symbol.for('pulse.gateway.collector')] ||= { last_checked_at: null, error: null });
+// --- Connection attempt webhook ---
+const SECRET_HEADER = 'X-Pulse-Webhook-Secret';
+const collector = (globalThis[Symbol.for('pulse.gateway.collector')] ||= { last_seen_at: 0, last_checked_at: null, error: null });
 const gatewayIdPattern = /^[a-z0-9](?:[a-z0-9-]{1,34}[a-z0-9])$/;
 
 export function parseGatewayFailure(entry) {
@@ -58,54 +58,35 @@ export function parseGatewayFailure(entry) {
   return { identity: eui ? `eui:${eui}` : `id:${observed}`, eui: eui || null, observed_gateway_id: observed || null, protocol: station ? 'basic_station' : 'udp', source_ip: isIP(address) ? address : isIP(source) ? source : null, reason };
 }
 
-/** Reads new journal lines into gateway candidates (runs every 3 s). */
-export async function collectGatewayAttempts() {
-  const directory = journalDirectory();
-  if (!directory) return;
-  try {
-    for (const name of ['attempts.previous', 'attempts.current']) {
-      let handle;
-      try { handle = await open(path.join(directory, name), 'r'); } catch (error) { if (error.code === 'ENOENT') continue; throw error; }
-      let content;
-      try {
-        const buffer = Buffer.alloc(2 * 1024 * 1024);
-        const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-        content = buffer.subarray(0, bytesRead).toString('utf8');
-      } finally { await handle.close(); }
-      const lines = content.split('\n');
-      lines.pop();
-      const cursors = new Map((await query('SELECT boot_id, sequence FROM pulse.gateway_journal_cursors')).map(row => [row.boot_id, Number(row.sequence)]));
-      await transaction(async () => {
-        for (const line of lines) {
-          if (line.length > 65536) continue;
-          const [boot, seq, epoch, ...parts] = line.split('\t');
-          const sequence = Number(seq);
-          if (!/^[a-z0-9-]{1,80}$/i.test(boot) || !Number.isSafeInteger(sequence) || sequence < 1 || (cursors.get(boot) ?? 0) >= sequence) continue;
-          let entry, seen;
-          try { entry = JSON.parse(parts.join('\t')); seen = new Date(Number(epoch) * 1000); } catch { continue; }
-          const failure = parseGatewayFailure(entry);
-          if (failure) {
-            const existing = await one('SELECT * FROM pulse.gateway_candidates WHERE identity=$1', [failure.identity]);
-            if (existing) await update('gateway_candidates', existing.id, { last_seen_at: seen > existing.last_seen_at ? seen : existing.last_seen_at, seen_count: existing.seen_count + 1, source_ip: failure.source_ip ?? existing.source_ip, reason: failure.reason, protocol: failure.protocol });
-            else if ((await one('SELECT count(*)::int AS n FROM pulse.gateway_candidates')).n < integer('GATEWAY_APPROVAL_MAX_CANDIDATES', 500)) await insert('gateway_candidates', { ...failure, first_seen_at: seen, last_seen_at: seen, seen_count: 1, status: 'pending' });
-          }
-          cursors.set(boot, sequence);
-          await query('INSERT INTO pulse.gateway_journal_cursors (created_at, updated_at, boot_id, sequence) VALUES (now(), now(), $1, $2) ON CONFLICT (boot_id) DO UPDATE SET sequence=excluded.sequence, updated_at=now()', [boot, sequence]);
-        }
-      });
-    }
-    collector.error = null;
-    collector.last_checked_at = new Date().toISOString();
-  } catch {
-    collector.error = 'Cannot read the stack connection journal. Check TTN_GATEWAY_ATTEMPT_LOG_DIR and the stack volume.';
+function requireWebhookSecret(request) {
+  const expected = env('PULSE_WEBHOOK_SECRET');
+  const given = request.headers.get(SECRET_HEADER) || '';
+  if (!expected) throw new ApiError('unavailable', 'webhook_disabled', 'PULSE_WEBHOOK_SECRET is not configured');
+  if (Buffer.byteLength(given) !== Buffer.byteLength(expected) || !timingSafeEqual(Buffer.from(given), Buffer.from(expected))) {
+    throw new ApiError('unauthenticated', 'invalid_webhook_secret', 'Invalid webhook secret');
   }
 }
 
-async function collectorStatus() {
-  const directory = journalDirectory();
-  let active = false;
-  if (directory) try { active = Date.now() - (await stat(path.join(directory, 'heartbeat'))).mtimeMs < 45000; } catch {}
-  return { enabled: !!directory, active, ...collector };
+async function recordGatewayAttempt(entry) {
+  const failure = parseGatewayFailure(entry || {});
+  if (!failure) return false;
+  const parsed = entry.time ? new Date(entry.time) : null;
+  const seen = parsed && Number.isFinite(parsed.getTime()) ? parsed : new Date();
+  await transaction(async () => {
+    const existing = await one('SELECT * FROM pulse.gateway_candidates WHERE identity=$1', [failure.identity]);
+    if (existing) {
+      await update('gateway_candidates', existing.id, { last_seen_at: seen > existing.last_seen_at ? seen : existing.last_seen_at, seen_count: existing.seen_count + 1, source_ip: failure.source_ip ?? existing.source_ip, reason: failure.reason, protocol: failure.protocol });
+    } else if ((await one('SELECT count(*)::int AS n FROM pulse.gateway_candidates')).n < integer('GATEWAY_APPROVAL_MAX_CANDIDATES', 500)) {
+      await insert('gateway_candidates', { ...failure, first_seen_at: seen, last_seen_at: seen, seen_count: 1, status: 'pending' });
+    }
+  });
+  return true;
+}
+
+function collectorStatus() {
+  const enabled = Boolean(env('PULSE_WEBHOOK_SECRET'));
+  const active = enabled && Boolean(collector.last_seen_at && Date.now() - collector.last_seen_at < 45000);
+  return { enabled, active, last_checked_at: collector.last_checked_at, error: collector.error };
 }
 
 export function gatewayRoutes(add) {
@@ -138,8 +119,17 @@ export function gatewayRoutes(add) {
     return {};
   });
 
+  add('POST', '/webhooks/gateway-attempt', async context => {
+    requireWebhookSecret(context.request);
+    collector.last_seen_at = Date.now();
+    collector.last_checked_at = new Date().toISOString();
+    collector.error = null;
+    if (context.body?.heartbeat === true) return { ok: true };
+    return { recorded: await recordGatewayAttempt(context.body) };
+  }, { public: true });
+
   add('GET', '/gateway_candidates', async () => ({
-    collector: await collectorStatus(),
+    collector: collectorStatus(),
     default_frequency_plan_id: env('LORAWAN_FREQUENCY_PLAN_ID', 'EU_863_870_TTN'),
     gateway_candidates: await query('SELECT * FROM pulse.gateway_candidates ORDER BY last_seen_at DESC'),
   }));
@@ -164,7 +154,7 @@ export function gatewayRoutes(add) {
           ids: { gateway_id: gatewayId, eui: candidate.eui },
           name: String(message.name || gatewayId).slice(0, 100),
           frequency_plan_ids: [frequencyPlan],
-          gateway_server_address: env('TTS_HOST', 'localhost'),
+          gateway_server_address: new URL(ttsUrl()).hostname,
           require_authenticated_connection: !!authenticated,
           status_public: false,
           location_public: false,

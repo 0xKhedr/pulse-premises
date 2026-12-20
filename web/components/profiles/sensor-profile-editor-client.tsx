@@ -16,14 +16,12 @@ const EDITABLE_PATHS = [
   'f_port',
   'uplink_interval_seconds',
   'formatters',
-  'tb_device_profile_name',
   'icon_type',
   'icon_color',
   'status',
   'enabled',
   'fields',
   'rules',
-  'sensors',
 ];
 
 type ProfileField = { field_key: string; label: string; data_type: string; unit?: string | null };
@@ -296,7 +294,7 @@ export default function SensorProfileEditorClient({
               </tbody>
             </table>
           </div>
-          <h2 style={{ marginTop: 20 }}>Alarm rules</h2>
+          <h2 style={{ marginTop: 24 }}>Alarm rules</h2>
           <div id="ruleList">
             {(record.rules || []).length ? (
               record.rules!.map((r, idx) => (

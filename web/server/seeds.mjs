@@ -25,7 +25,6 @@ export async function seed() {
         uplink_interval_seconds: profile.uplink_interval_seconds,
         formatter_type: profile.ttn_formatter_type === 'javascript' ? 'FORMATTER_JAVASCRIPT' : /^cayenne_lpp/.test(profile.payload_encoder_key) ? 'FORMATTER_CAYENNELPP' : 'FORMATTER_NONE',
         formatter_parameter: profile.ttn_formatter_code,
-        tb_device_profile_name: profile.tb_device_profile_name,
         icon_type: profile.icon_type,
         icon_color: profile.icon_color,
         status: profile.status,

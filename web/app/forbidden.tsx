@@ -1,16 +1,21 @@
+import Link from 'next/link';
+import { NoPermissionState } from '@/components/ui/pulse-inventory';
+
 export default function ForbiddenPage() {
   return (
     <main className="signin-page">
-      <section className="login-card">
-        <div className="badge">403</div>
-        <h1>Access denied</h1>
-        <p>Your account does not have permission to view this page.</p>
-        <div className="system-page-actions">
-          <a className="primary-button" href="/">
-            Return to sign-in
-          </a>
-        </div>
-      </section>
+      <div style={{ width: 'min(480px, 100%)' }}>
+        <NoPermissionState
+          title="You can view this workspace but not perform this action"
+          description="Your account does not have the required rights for this page. Ask an administrator of this site to grant access."
+          rightCode="RIGHT_APPLICATION_SETTINGS_BASIC"
+          action={
+            <Link className="primary-button" href="/">
+              Return to sign-in
+            </Link>
+          }
+        />
+      </div>
     </main>
   );
 }

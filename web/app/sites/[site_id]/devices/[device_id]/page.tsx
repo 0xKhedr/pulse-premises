@@ -4,7 +4,7 @@ import Workspace from '@/components/layout/workspace';
 import DeviceClient from '@/components/premises/device-client';
 
 export const dynamic = 'force-dynamic';
-export const metadata: Metadata = { title: 'Device | Smart Building' };
+export const metadata: Metadata = { title: 'Device | Pulse Premises' };
 
 export default async function DevicePage({ params }: { params: Promise<{ site_id: string; device_id: string }> }) {
   const { site_id, device_id } = await params;

@@ -1,11 +1,14 @@
 'use client';
 
-// The one premises interface: site map, buildings, floors, floor plans, zones,
-// assets, and device and gateway placement, as tree | map | inspector panes.
+// Spatial workspace 1g (Tree · Map · Inspector) built on IBM Carbon.
+// Fixed 280px left hierarchy + search + layers panel, center OpenLayers map
+// with 48px Carbon tool/breadcrumb/live bar and bottom-right zoom stack, and
+// 360px Carbon right inspector with Overview / Edit / Technical tabs.
 
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { Checkbox } from '@carbon/react';
 import { requestJson, tts } from '@/lib/api-client';
 import { Icon } from '@/components/layout/icons';
 import { useSite } from '@/components/layout/site-context';
@@ -27,10 +30,19 @@ import {
   type EntityKind,
   type Place,
 } from './data';
-import PremisesMap, { type SiteViewState } from './map';
+import PremisesMap, { type MapLayersState, type SiteViewState } from './map';
 import ResourceTree from './resource-tree';
 import { resolveDeviceState, STATUS_LABELS } from './map-helpers';
+import { Readings } from './readings';
 import { usePremises } from './use-premises';
+import {
+  ConditionCell,
+  SignalStrip,
+  TechnologyTag,
+  evaluateResourceStatus,
+  resolveTechnology,
+} from '@/components/ui/pulse-inventory';
+import { CommandInlineCard, CommandLifecycleTimeline, useCommandTracking } from '@/components/ui/command-tracking';
 import {
   assetFloorId,
   floorStack,
@@ -47,8 +59,18 @@ import {
 
 type Creating = { kind: 'site' | EntityKind; parent: Record<string, string> } | null;
 type Notice = { tone: 'good' | 'bad' | 'info'; text: string } | null;
+type ToolMode = 'select' | 'draw' | 'place' | 'move';
+type InspectorTab = 'overview' | 'events' | 'edit' | 'technical';
 
-const NOUN: Record<NodeKind, string> = { site: 'site', building: 'building', floor: 'floor', zone: 'zone', asset: 'asset', device: 'device', gateway: 'gateway' };
+const NOUN: Record<NodeKind, string> = {
+  site: 'Site',
+  building: 'Building',
+  floor: 'Floor',
+  zone: 'Region',
+  asset: 'Asset',
+  device: 'End device',
+  gateway: 'Gateway',
+};
 
 function parseSelection(value?: string): Selection {
   const index = (value ?? '').indexOf(':');
@@ -61,19 +83,31 @@ function parseSelection(value?: string): Selection {
 export default function PremisesEditor({ initialSelect, newSite = false }: { initialSelect?: string; newSite?: boolean }) {
   const router = useRouter();
   const { user, siteId, sites, loaded, reloadSites } = useSite();
-  const { premises, error, reload } = usePremises(siteId);
+  const { premises, error, updatedAt, reload } = usePremises(siteId, { live: true });
   const [selection, setSelection] = useState<Selection>(() => parseSelection(initialSelect));
+  const [inspectorOpen, setInspectorOpen] = useState(true);
+  const [inspectorTab, setInspectorTab] = useState<InspectorTab>('overview');
   const [view, setView] = useState<MapView>({ kind: 'site' });
+  const [tool, setTool] = useState<ToolMode>('select');
   const [draw, setDraw] = useState<{ kind: 'building' | 'zone'; id: string } | null>(null);
   const [creating, setCreating] = useState<Creating>(newSite ? { kind: 'site', parent: {} } : null);
   const [notice, setNotice] = useState<Notice>(null);
+  const [treeQuery, setTreeQuery] = useState('');
+  const [layers, setLayers] = useState<MapLayersState>({
+    blueprint: true,
+    regions: true,
+    devices: true,
+    coverage: false,
+  });
   const siteView = useRef<SiteViewState | null>(null);
 
   useEffect(() => {
-    if (newSite) setCreating({ kind: 'site', parent: {} });
+    if (newSite) {
+      setCreating({ kind: 'site', parent: {} });
+      setInspectorOpen(true);
+    }
   }, [newSite]);
 
-  // A new site starts on its map with nothing selected.
   const loadedSiteId = premises?.site.id;
   const firstLoad = useRef(true);
   useEffect(() => {
@@ -87,12 +121,16 @@ export default function PremisesEditor({ initialSelect, newSite = false }: { ini
     setSelection(null);
     setView({ kind: 'site' });
     setDraw(null);
+    setTool('select');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadedSiteId]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setDraw(null);
+      if (event.key === 'Escape') {
+        setDraw(null);
+        setTool('select');
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -102,7 +140,13 @@ export default function PremisesEditor({ initialSelect, newSite = false }: { ini
     setSelection(next);
     setCreating(null);
     setDraw(null);
-    if (premises && next && next.kind !== 'site' && next.kind !== 'building') setView(viewFor(premises, next));
+    if (next) {
+      setInspectorOpen(true);
+      setInspectorTab('overview');
+    }
+    if (premises && next && next.kind !== 'site' && next.kind !== 'building') {
+      setView(viewFor(premises, next));
+    }
   }
 
   async function run(action: () => Promise<unknown>, success?: string) {
@@ -120,14 +164,16 @@ export default function PremisesEditor({ initialSelect, newSite = false }: { ini
   const floor = view.kind === 'floor' ? premises?.floors.find(f => f.id === view.floorId) ?? null : null;
   const building = floor ? premises?.buildings.find(b => b.id === floor.building_id) ?? null : null;
 
-  // What is drawn on the current map.
   const onMap = useMemo(() => {
     if (!premises) return { zones: [], devices: [], gateways: [] };
     const here = (item: { floor_id?: string | null }) => (view.kind === 'floor' ? item.floor_id === view.floorId : !item.floor_id);
-    return { zones: premises.zones.filter(here), devices: premises.devices.filter(here), gateways: premises.gateways.filter(here) };
+    return {
+      zones: premises.zones.filter(here),
+      devices: premises.devices.filter(here),
+      gateways: premises.gateways.filter(here),
+    };
   }, [premises, view]);
 
-  /** Where a device dropped at a point belongs: its asset if on this map, else the zone under it, else the floor or site. */
   function locationAt(device: PremisesDevice | undefined, coordinate: Coordinate): Place {
     if (!premises) return {};
     const viewFloor = view.kind === 'floor' ? view.floorId : null;
@@ -142,13 +188,19 @@ export default function PremisesEditor({ initialSelect, newSite = false }: { ini
     if (!premises) return;
     const [x, y] = coordinate;
     if (kind === 'gateway') {
-      void run(() => placeGateway(premises.site.id, id, view.kind === 'floor' ? view.floorId : null, { x, y }));
+      void run(() => placeGateway(premises.site.id, id, view.kind === 'floor' ? view.floorId : null, { x, y }), 'Gateway position saved');
       return;
     }
     const device = [...premises.devices, ...premises.unplaced_devices].find(d => d.device_id === id);
     if (!device) return;
-    void run(() => placeDevice(premises.site.id, device, locationAt(device, coordinate), view.kind === 'floor', { x, y })).then(ok => {
-      if (ok) setSelection({ kind: 'device', id });
+    void run(
+      () => placeDevice(premises.site.id, device, locationAt(device, coordinate), view.kind === 'floor', { x, y }),
+      'Device position saved',
+    ).then(ok => {
+      if (ok) {
+        setSelection({ kind: 'device', id });
+        setInspectorOpen(true);
+      }
     });
   }
 
@@ -156,9 +208,40 @@ export default function PremisesEditor({ initialSelect, newSite = false }: { ini
     if (!draw || !premises) return;
     const target = draw;
     setDraw(null);
+    setTool('select');
     await run(
       () => updateEntity(premises.site.id, target.kind, target.id, target.kind === 'building' ? { footprint: polygon } : { geometry: polygon }),
-      target.kind === 'building' ? 'Footprint saved' : 'Zone shape saved',
+      target.kind === 'building' ? 'Footprint saved' : 'Region shape saved',
+    );
+  }
+
+  function activateDrawTool() {
+    if (!premises) return;
+    if (draw) {
+      setDraw(null);
+      setTool('select');
+      return;
+    }
+    setTool('draw');
+    if (selection?.kind === 'zone') {
+      const zone = premises.zones.find(z => z.id === selection.id);
+      if (zone) {
+        setView(mapOf(zone));
+        setDraw({ kind: 'zone', id: zone.id });
+        return;
+      }
+    }
+    if (selection?.kind === 'building') {
+      setView({ kind: 'site' });
+      setDraw({ kind: 'building', id: selection.id });
+      return;
+    }
+    // Otherwise open quick create for a new region on the current floor or site.
+    setInspectorOpen(true);
+    setCreating(
+      view.kind === 'floor'
+        ? { kind: 'zone', parent: { floor_id: view.floorId } }
+        : { kind: 'zone', parent: { site_id: premises.site.id } },
     );
   }
 
@@ -183,11 +266,21 @@ export default function PremisesEditor({ initialSelect, newSite = false }: { ini
       await reload();
       const next = { kind: creating.kind, id: createdId } as Selection;
       setSelection(next);
+      setInspectorOpen(true);
       if (creating.kind === 'floor') setView({ kind: 'floor', floorId: createdId });
-      // A new zone is drawn straight away.
-      if (creating.kind === 'zone') setDraw({ kind: 'zone', id: createdId });
-      if (creating.kind === 'building') setDraw({ kind: 'building', id: createdId });
-      setNotice(creating.kind === 'zone' || creating.kind === 'building' ? { tone: 'info', text: `Now draw the ${creating.kind === 'zone' ? 'zone' : 'footprint'} on the map.` } : null);
+      if (creating.kind === 'zone') {
+        setTool('draw');
+        setDraw({ kind: 'zone', id: createdId });
+      }
+      if (creating.kind === 'building') {
+        setTool('draw');
+        setDraw({ kind: 'building', id: createdId });
+      }
+      setNotice(
+        creating.kind === 'zone' || creating.kind === 'building'
+          ? { tone: 'info', text: `Click on the map to draw the ${creating.kind === 'zone' ? 'region' : 'footprint'}. Double-click to finish.` }
+          : null,
+      );
     } catch (err) {
       setNotice({ tone: 'bad', text: err instanceof Error ? err.message : 'Could not create it' });
     }
@@ -201,7 +294,7 @@ export default function PremisesEditor({ initialSelect, newSite = false }: { ini
       zone: 'Its assets are deleted. Devices stay on the map.',
       asset: 'Its devices stay where they are.',
     };
-    if (!window.confirm(`Delete ${NOUN[kind]} “${name}”?\n\n${consequence[kind] ?? ''}`)) return;
+    if (!window.confirm(`Delete ${NOUN[kind].toLowerCase()} “${name}”?\n\n${consequence[kind] ?? ''}`)) return;
     if (kind === 'site') {
       const ok = await run(() => requestJson(tts('applications', id), { method: 'DELETE' }), `Deleted ${name}`);
       if (!ok) return;
@@ -220,16 +313,21 @@ export default function PremisesEditor({ initialSelect, newSite = false }: { ini
   if (loaded && !sites.length && !creating) {
     return (
       <div className="app-frame two-pane">
-        <section className="pane" />
-        <section className="pane canvas-pane">
-          <div className="canvas-empty">
-            <strong>No sites yet</strong>
-            <span>A site is one TTN application: its buildings, floors, zones, assets and devices.</span>
-            <div>
-              <button type="button" className="primary" onClick={() => setCreating({ kind: 'site', parent: {} })}>
-                <Icon name="plus" /> New site
-              </button>
+        <section className="pane">
+          <div className="spatial-pane-header">
+            <div className="spatial-pane-title-row">
+              <h2>Premises</h2>
             </div>
+          </div>
+        </section>
+        <section className="pane map-pane canvas-pane">
+          <div className="canvas-empty">
+            <Icon name="map" size={32} />
+            <strong>No sites yet</strong>
+            <span>A site is one TTS application: its buildings, floors, regions, assets and devices.</span>
+            <button type="button" className="primary" onClick={() => setCreating({ kind: 'site', parent: {} })}>
+              New site <Icon name="plus" size={16} />
+            </button>
           </div>
         </section>
       </div>
@@ -238,12 +336,20 @@ export default function PremisesEditor({ initialSelect, newSite = false }: { ini
   if (creating?.kind === 'site' && (!premises || !sites.length || newSite)) {
     return (
       <div className="app-frame two-pane">
-        <section className="pane" />
         <section className="pane">
+          <div className="spatial-pane-header">
+            <div className="spatial-pane-title-row">
+              <h2>Premises</h2>
+            </div>
+          </div>
+        </section>
+        <section className="pane" style={{ background: 'var(--bg)' }}>
           <div className="pane-toolbar">
             <h2>New site</h2>
           </div>
-          <CreateForm creating={creating} onSubmit={create} onCancel={sites.length ? () => router.push('/premises') : undefined} />
+          <div style={{ maxWidth: 480 }}>
+            <CreateForm creating={creating} onSubmit={create} onCancel={sites.length ? () => router.push('/premises') : undefined} />
+          </div>
         </section>
       </div>
     );
@@ -251,8 +357,14 @@ export default function PremisesEditor({ initialSelect, newSite = false }: { ini
   if (!premises) {
     return (
       <div className="app-frame two-pane">
-        <section className="pane" />
-        <section className="pane canvas-pane">
+        <section className="pane">
+          <div className="spatial-pane-header">
+            <div className="spatial-pane-title-row">
+              <h2>Premises</h2>
+            </div>
+          </div>
+        </section>
+        <section className="pane map-pane canvas-pane">
           <div className="canvas-empty">{error || 'Loading site…'}</div>
         </section>
       </div>
@@ -262,81 +374,251 @@ export default function PremisesEditor({ initialSelect, newSite = false }: { ini
   const unplacedDevices = [...premises.unplaced_devices, ...premises.devices.filter(d => d.x == null || d.y == null)];
   const unplacedGateways = [...premises.unplaced_gateways, ...premises.gateways.filter(g => g.x == null || g.y == null)];
   const mapKey = view.kind === 'site' ? `site-${premises.site.id}` : `floor-${view.floorId}-${floor?.image_path ?? ''}`;
+  const regionCount = view.kind === 'site' ? premises.buildings.filter(b => b.footprint).length + onMap.zones.length : onMap.zones.length;
+  const deviceAndGatewayCount =
+    onMap.devices.filter(d => d.x != null && d.y != null).length +
+    onMap.gateways.filter(g => g.x != null && g.y != null).length;
+
+  const activeSelection = selection ?? { kind: 'site' as const, id: premises.site.id };
+  const showInspector = inspectorOpen || !!creating;
 
   return (
-    <div className="app-frame">
-      {/* Resource tree */}
-      <section className="pane" aria-label="Resources">
-        <div className="pane-toolbar">
-          <h2>Resources</h2>
-          <button type="button" className="icon-button" title="Add building" aria-label="Add building" onClick={() => setCreating({ kind: 'building', parent: { site_id: premises.site.id } })}>
-            <Icon name="plus" />
-          </button>
+    <div className={`app-frame${showInspector ? '' : ' two-pane'}`}>
+      {/* 1g Left 280px Pane: Premises header, Search, Tree, Layers */}
+      <section className="pane" aria-label="Premises hierarchy">
+        <div className="spatial-pane-header">
+          <div className="spatial-pane-title-row">
+            <h2>Premises</h2>
+            <button
+              type="button"
+              className="icon-button"
+              title="Add building"
+              aria-label="Add building"
+              onClick={() => {
+                setInspectorOpen(true);
+                setCreating({ kind: 'building', parent: { site_id: premises.site.id } });
+              }}
+            >
+              <Icon name="plus" size={16} />
+            </button>
+          </div>
+          <div className="spatial-search-box">
+            <Icon name="search" size={16} />
+            <input
+              type="search"
+              placeholder="Find a place or device"
+              aria-label="Find a place or device"
+              value={treeQuery}
+              onChange={event => setTreeQuery(event.target.value)}
+            />
+            {treeQuery && (
+              <button type="button" className="icon-button" aria-label="Clear filter" onClick={() => setTreeQuery('')}>
+                <Icon name="close" size={16} />
+              </button>
+            )}
+          </div>
         </div>
+
         <div className="pane-body">
-          <ResourceTree premises={premises} selection={selection ?? { kind: 'site', id: premises.site.id }} onSelect={select} />
+          <ResourceTree
+            premises={premises}
+            selection={activeSelection}
+            onSelect={select}
+            query={treeQuery}
+          />
+        </div>
+
+        {/* 1g Layers panel with Carbon Checkboxes */}
+        <div className="spatial-layers-panel" aria-label="Map layers">
+          <span className="spatial-layers-heading">Layers</span>
+          <Checkbox
+            id="premises-layer-blueprint"
+            labelText={view.kind === 'floor' ? 'Blueprint' : 'Base map'}
+            checked={layers.blueprint}
+            onChange={(_e, { checked }) => setLayers(prev => ({ ...prev, blueprint: checked }))}
+          />
+          <Checkbox
+            id="premises-layer-regions"
+            labelText={`Regions (${regionCount})`}
+            checked={layers.regions}
+            onChange={(_e, { checked }) => setLayers(prev => ({ ...prev, regions: checked }))}
+          />
+          <Checkbox
+            id="premises-layer-devices"
+            labelText={`Devices & gateways (${deviceAndGatewayCount})`}
+            checked={layers.devices}
+            onChange={(_e, { checked }) => setLayers(prev => ({ ...prev, devices: checked }))}
+          />
+          <div data-muted={!layers.coverage ? 'true' : undefined}>
+            <Checkbox
+              id="premises-layer-coverage"
+              labelText="Coverage (gateway links)"
+              checked={layers.coverage}
+              onChange={(_e, { checked }) => setLayers(prev => ({ ...prev, coverage: checked }))}
+            />
+          </div>
         </div>
       </section>
 
-      {/* Map */}
-      <section className="pane" aria-label="Map">
+      {/* 1g Center Map Pane: 48px tool/breadcrumb/live bar + OpenLayers canvas + zoom stack */}
+      <section className="pane map-pane" aria-label="Map workspace">
         <div className="pane-toolbar">
-          {view.kind === 'floor' ? (
-            <>
-              <button type="button" className="ghost" onClick={() => setView({ kind: 'site' })}>
-                <Icon name="site" /> {premises.site.name}
-              </button>
-              <Icon name="chevron" />
-              {building && (
+          <div className="spatial-tool-strip" role="toolbar" aria-label="Map tools">
+            <button
+              type="button"
+              className="spatial-tool-btn"
+              title="Select"
+              aria-label="Select tool"
+              aria-pressed={tool === 'select' && !draw}
+              onClick={() => {
+                setDraw(null);
+                setTool('select');
+              }}
+            >
+              <Icon name="cursor" size={20} />
+            </button>
+            <button
+              type="button"
+              className="spatial-tool-btn"
+              title="Draw region or footprint"
+              aria-label="Draw tool"
+              aria-pressed={tool === 'draw' || !!draw}
+              onClick={activateDrawTool}
+            >
+              <Icon name="draw" size={20} />
+            </button>
+            <button
+              type="button"
+              className="spatial-tool-btn"
+              title="Place unplaced devices & gateways"
+              aria-label="Place devices tool"
+              aria-pressed={tool === 'place'}
+              onClick={() => {
+                setDraw(null);
+                setTool(prev => (prev === 'place' ? 'select' : 'place'));
+                setInspectorOpen(true);
+              }}
+            >
+              <Icon name="pin" size={20} />
+            </button>
+            <button
+              type="button"
+              className="spatial-tool-btn"
+              title="Move / relocate markers on map"
+              aria-label="Move tool"
+              aria-pressed={tool === 'move'}
+              onClick={() => {
+                setDraw(null);
+                setTool(prev => (prev === 'move' ? 'select' : 'move'));
+              }}
+            >
+              <Icon name="move" size={20} />
+            </button>
+          </div>
+
+          <span className="divider" aria-hidden="true" />
+
+          <nav className="spatial-breadcrumb" aria-label="Map location">
+            <button type="button" onClick={() => setView({ kind: 'site' })}>
+              {premises.site.name}
+            </button>
+            {view.kind === 'floor' && building ? (
+              <>
+                <span aria-hidden="true">/</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelection({ kind: 'building', id: building.id });
+                    setInspectorOpen(true);
+                  }}
+                >
+                  {building.name}
+                </button>
+                <span aria-hidden="true">/</span>
                 <select
                   aria-label="Floor"
+                  className="carbon-raw-select"
                   value={view.floorId}
                   onChange={event => {
                     const id = event.target.value;
                     setView({ kind: 'floor', floorId: id });
                     setSelection({ kind: 'floor', id });
+                    setInspectorOpen(true);
                   }}
-                  style={{ minHeight: 28 }}
                 >
                   {floorStack(premises, building.id).map(f => (
                     <option key={f.id} value={f.id}>
-                      {building.name} · {f.name}
+                      {f.name}
                     </option>
                   ))}
                 </select>
-              )}
-            </>
-          ) : (
-            <h2>
-              <Icon name="site" /> {premises.site.name} · site map
-            </h2>
-          )}
+              </>
+            ) : (
+              <>
+                <span aria-hidden="true">/</span>
+                <span className="spatial-breadcrumb-current">Site map</span>
+              </>
+            )}
+          </nav>
+
           <span className="spacer" />
+
           {draw ? (
-            <button type="button" onClick={() => setDraw(null)}>
+            <button
+              type="button"
+              className="secondary small"
+              onClick={() => {
+                setDraw(null);
+                setTool('select');
+              }}
+            >
               Cancel drawing
             </button>
           ) : (
-            <span className="muted" style={{ fontSize: '0.75rem' }}>
-              Drag devices and gateways to move them
+            <span className="spatial-live-stamp" role="status">
+              <Icon name="check" size={16} />
+              {updatedAt ? `Live · updated ${updatedAt.toLocaleTimeString()}` : 'Live'}
             </span>
           )}
         </div>
-        {draw && <div className="pane-note">Click to add corners; double-click to finish. Esc cancels.</div>}
+
+        {draw && (
+          <div className="pane-note">
+            Click to add polygon vertices; double-click to finish. Press Esc to cancel.
+          </div>
+        )}
+        {tool === 'move' && !draw && (
+          <div className="pane-note">
+            Relocate mode active — drag any device or gateway marker on the map to update its position.
+          </div>
+        )}
         {notice && (
-          <div className={`pane-note ${notice.tone === 'info' ? '' : notice.tone}`} role={notice.tone === 'bad' ? 'alert' : 'status'} style={{ display: 'flex', alignItems: 'center' }}>
+          <div
+            className={`pane-note ${notice.tone === 'info' ? '' : notice.tone}`}
+            role={notice.tone === 'bad' ? 'alert' : 'status'}
+            style={{ display: 'flex', alignItems: 'center', gap: 8 }}
+          >
             <span style={{ flex: 1 }}>{notice.text}</span>
             <button type="button" className="icon-button" aria-label="Dismiss" onClick={() => setNotice(null)}>
-              <Icon name="close" />
+              <Icon name="close" size={16} />
             </button>
           </div>
         )}
+
         <div className="canvas-pane" style={{ flex: 1 }}>
           {view.kind === 'floor' && !floor?.image_path ? (
             <div className="canvas-empty">
-              <strong>{floor?.name ?? 'This floor'} has no floor plan yet</strong>
-              <span>Upload a JPEG, PNG or WebP image to place zones and devices on it.</span>
-              {floor && <FloorPlanUpload siteId={premises.site.id} floorId={floor.id} onUploaded={() => void reload()} onError={text => setNotice({ tone: 'bad', text })} />}
+              <Icon name="map" size={32} />
+              <strong>{floor?.name ?? 'This floor'} has no blueprint yet</strong>
+              <span>Upload a JPEG, PNG or WebP floor plan to place regions and devices on it.</span>
+              {floor && (
+                <FloorPlanUpload
+                  siteId={premises.site.id}
+                  floorId={floor.id}
+                  onUploaded={() => void reload()}
+                  onError={text => setNotice({ tone: 'bad', text })}
+                />
+              )}
             </div>
           ) : (
             <PremisesMap
@@ -349,6 +631,7 @@ export default function PremisesEditor({ initialSelect, newSite = false }: { ini
               devices={onMap.devices}
               gateways={onMap.gateways}
               selection={selection}
+              layers={layers}
               onSelect={next => (draw ? undefined : select(next))}
               editable={!draw}
               draw={draw}
@@ -366,63 +649,93 @@ export default function PremisesEditor({ initialSelect, newSite = false }: { ini
         </div>
       </section>
 
-      {/* Inspector */}
-      <aside className="pane" aria-label="Inspector">
-        {creating ? (
-          <>
-            <div className="pane-toolbar">
-              <h2>New {creating.kind}</h2>
-            </div>
-            <CreateForm creating={creating} premises={premises} onSubmit={create} onCancel={() => setCreating(null)} />
-          </>
-        ) : (
-          <Inspector
-            premises={premises}
-            selection={selection ?? { kind: 'site', id: premises.site.id }}
-            view={view}
-            siteView={siteView}
-            onCreate={(kind, parent) => setCreating({ kind, parent })}
-            onDraw={(kind, id, mapView) => {
-              setView(mapView);
-              setDraw({ kind, id });
-            }}
-            onOpenFloor={id => {
-              setView({ kind: 'floor', floorId: id });
-              setSelection({ kind: 'floor', id });
-            }}
-            onSelect={select}
-            run={run}
-            onDelete={remove}
-            onSiteChanged={() => void reloadSites()}
-          />
-        )}
-        <div className="pane-body" style={{ flex: 'none', maxHeight: '40%', borderTop: '1px solid var(--line)' }}>
-          <div className="tree-heading">Not on the map · drag to place</div>
-          {unplacedDevices.length + unplacedGateways.length === 0 ? (
-            <p className="muted" style={{ margin: 0, padding: '4px 14px 12px', fontSize: '0.8125rem' }}>
-              Every device and gateway has a position.
-            </p>
+      {/* 1g Right 360px Carbon Inspector Pane */}
+      {showInspector && (
+        <aside className="pane" aria-label="Inspector">
+          {creating ? (
+            <>
+              <div className="inspector-header" style={{ paddingBottom: 12, borderBottom: '1px solid var(--border)' }}>
+                <div className="inspector-eyebrow-row">
+                  <span className="inspector-eyebrow">Create resource</span>
+                  <button type="button" className="icon-button" aria-label="Close" onClick={() => setCreating(null)}>
+                    <Icon name="close" size={20} />
+                  </button>
+                </div>
+                <h2 className="inspector-title">New {creating.kind === 'zone' ? 'region' : creating.kind}</h2>
+              </div>
+              <div className="pane-body">
+                <CreateForm creating={creating} premises={premises} onSubmit={create} onCancel={() => setCreating(null)} />
+              </div>
+            </>
           ) : (
-            <ul className="row-list">
-              {unplacedDevices.map(device => (
-                <li key={device.device_id} draggable onDragStart={event => event.dataTransfer.setData('text/plain', `device:${device.device_id}`)}>
-                  <span className={`dot ${resolveDeviceState(device)}`} />
-                  <Icon name="device" />
-                  <span className="grow">{device.label || device.device_id}</span>
-                  <span className="tree-meta">{device.site_id ? 'no position' : 'new'}</span>
-                </li>
-              ))}
-              {unplacedGateways.map(gateway => (
-                <li key={`g${gateway.id}`} draggable onDragStart={event => event.dataTransfer.setData('text/plain', `gateway:${gateway.id}`)}>
-                  <Icon name="gateway" />
-                  <span className="grow">{gateway.name || gateway.gateway_id}</span>
-                  <span className="tree-meta">gateway</span>
-                </li>
-              ))}
-            </ul>
+            <Inspector
+              premises={premises}
+              selection={activeSelection}
+              tab={inspectorTab}
+              onTabChange={setInspectorTab}
+              view={view}
+              siteView={siteView}
+              onClose={() => setInspectorOpen(false)}
+              onRelocate={() => {
+                setTool('move');
+                setNotice({ tone: 'info', text: 'Drag the selected marker on the map to relocate it.' });
+              }}
+              onCreate={(kind, parent) => setCreating({ kind, parent })}
+              onDraw={(kind, id, mapView) => {
+                setView(mapView);
+                setTool('draw');
+                setDraw({ kind, id });
+              }}
+              onOpenFloor={id => {
+                setView({ kind: 'floor', floorId: id });
+                setSelection({ kind: 'floor', id });
+              }}
+              onSelect={select}
+              run={run}
+              onDelete={remove}
+              onSiteChanged={() => void reloadSites()}
+            />
           )}
-        </div>
-      </aside>
+
+          {/* Unplaced items tray (always shown when Place tool is active, or compact when items exist) */}
+          {(tool === 'place' || unplacedDevices.length + unplacedGateways.length > 0) && (
+            <div className="spatial-unplaced-tray">
+              <div className="tree-heading">Not on the map · drag to place ({unplacedDevices.length + unplacedGateways.length})</div>
+              {unplacedDevices.length + unplacedGateways.length === 0 ? (
+                <p className="muted" style={{ margin: 0, padding: '4px 16px 16px', fontSize: 13 }}>
+                  Every device and gateway has a position.
+                </p>
+              ) : (
+                <ul className="row-list">
+                  {unplacedDevices.map(device => (
+                    <li
+                      key={device.device_id}
+                      draggable
+                      onDragStart={event => event.dataTransfer.setData('text/plain', `device:${device.device_id}`)}
+                    >
+                      <span className={`dot ${resolveDeviceState(device)}`} />
+                      <Icon name="device" size={16} />
+                      <span className="grow">{device.label || device.device_id}</span>
+                      <span className="tree-meta">{device.site_id ? 'unplaced' : 'new'}</span>
+                    </li>
+                  ))}
+                  {unplacedGateways.map(gateway => (
+                    <li
+                      key={`g${gateway.id}`}
+                      draggable
+                      onDragStart={event => event.dataTransfer.setData('text/plain', `gateway:${gateway.id}`)}
+                    >
+                      <Icon name="gateway" size={16} />
+                      <span className="grow">{gateway.name || gateway.gateway_id}</span>
+                      <span className="tree-meta">gateway</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+        </aside>
+      )}
     </div>
   );
 }
@@ -464,15 +777,31 @@ function CreateForm({
   const parentName = (() => {
     if (!premises) return null;
     const [key, id] = Object.entries(creating.parent)[0] ?? [];
-    const list = { site_id: [premises.site], building_id: premises.buildings, floor_id: premises.floors, zone_id: premises.zones }[key as string] as Array<{ id: string; name: string }> | undefined;
+    const list = {
+      site_id: [premises.site],
+      building_id: premises.buildings,
+      floor_id: premises.floors,
+      zone_id: premises.zones,
+    }[key as string] as Array<{ id: string; name: string }> | undefined;
     return list?.find(item => item.id === id)?.name ?? null;
   })();
+
   return (
     <form className="stack-form pane-section" onSubmit={onSubmit}>
-      {parentName && <p className="muted" style={{ margin: 0 }}>In {parentName}</p>}
+      {parentName && (
+        <p className="muted" style={{ margin: 0, fontSize: 12 }}>
+          Inside {parentName}
+        </p>
+      )}
       <label>
         Name
-        <input name="name" required autoFocus maxLength={80} placeholder={creating.kind === 'floor' ? 'e.g. Ground floor' : undefined} />
+        <input
+          name="name"
+          required
+          autoFocus
+          maxLength={80}
+          placeholder={creating.kind === 'floor' ? 'e.g. Ground floor' : creating.kind === 'zone' ? 'e.g. Cold chain zone' : undefined}
+        />
       </label>
       {creating.kind === 'floor' && (
         <label>
@@ -488,9 +817,11 @@ function CreateForm({
         </label>
       )}
       <div className="action-row">
-        <button type="submit">Create {creating.kind}</button>
+        <button type="submit" className="primary">
+          Create {creating.kind === 'zone' ? 'region' : creating.kind}
+        </button>
         {onCancel && (
-          <button type="button" onClick={onCancel}>
+          <button type="button" className="secondary" onClick={onCancel}>
             Cancel
           </button>
         )}
@@ -499,11 +830,21 @@ function CreateForm({
   );
 }
 
-function FloorPlanUpload({ siteId, floorId, onUploaded, onError }: { siteId: string; floorId: string; onUploaded: () => void; onError: (text: string) => void }) {
+function FloorPlanUpload({
+  siteId,
+  floorId,
+  onUploaded,
+  onError,
+}: {
+  siteId: string;
+  floorId: string;
+  onUploaded: () => void;
+  onError: (text: string) => void;
+}) {
   const [busy, setBusy] = useState(false);
   return (
     <label className="btn secondary" style={{ cursor: busy ? 'progress' : 'pointer' }}>
-      <Icon name="upload" /> {busy ? 'Uploading…' : 'Upload floor plan'}
+      <Icon name="upload" size={16} /> {busy ? 'Uploading…' : 'Upload blueprint'}
       <input
         type="file"
         accept="image/png,image/jpeg,image/webp"
@@ -537,7 +878,6 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-/** A form that saves its fields via a callback; remounted per record via key. */
 function RecordForm({
   onSave,
   fields,
@@ -566,7 +906,9 @@ function RecordForm({
         </label>
       ))}
       <div className="action-row">
-        <button type="submit">Save</button>
+        <button type="submit" className="primary">
+          Save
+        </button>
       </div>
     </form>
   );
@@ -575,8 +917,12 @@ function RecordForm({
 function Inspector({
   premises,
   selection,
+  tab,
+  onTabChange,
   view,
   siteView,
+  onClose,
+  onRelocate,
   onCreate,
   onDraw,
   onOpenFloor,
@@ -587,8 +933,12 @@ function Inspector({
 }: {
   premises: Premises;
   selection: NonNullable<Selection>;
+  tab: InspectorTab;
+  onTabChange: (tab: InspectorTab) => void;
   view: MapView;
   siteView: React.RefObject<SiteViewState | null>;
+  onClose: () => void;
+  onRelocate: () => void;
   onCreate: (kind: NonNullable<Creating>['kind'], parent: Record<string, string>) => void;
   onDraw: (kind: 'building' | 'zone', id: string, view: MapView) => void;
   onOpenFloor: (id: string) => void;
@@ -599,309 +949,676 @@ function Inspector({
 }) {
   const id = selection.id;
   const siteId = premises.site.id;
-  const header = (kind: NodeKind, name: string, extra?: ReactNode) => (
-    <div className="pane-toolbar">
-      <h2>
-        <span className="muted" style={{ fontWeight: 400, textTransform: 'capitalize' }}>{NOUN[kind]} · </span>
-        {name}
-      </h2>
-      {extra}
+  const { latestForDevice, cancelCommand } = useCommandTracking();
+
+  const inspectorHeader = (eyebrow: string, title: string, subtitle?: string) => (
+    <div className="inspector-header">
+      <div className="inspector-eyebrow-row">
+        <span className="inspector-eyebrow">{eyebrow}</span>
+        <button type="button" className="icon-button" title="Close inspector" aria-label="Close inspector" onClick={onClose}>
+          <Icon name="close" size={20} />
+        </button>
+      </div>
+      <h2 className="inspector-title">{title}</h2>
+      {subtitle && <span className="inspector-subtitle">{subtitle}</span>}
     </div>
   );
-  const deleteButton = (kind: NodeKind, name: string) => (
-    <button type="button" className="icon-button" title={`Delete ${NOUN[kind]}`} aria-label={`Delete ${NOUN[kind]}`} onClick={() => onDelete(kind, id, name)}>
-      <Icon name="trash" />
-    </button>
-  );
+
   const deviceList = (devices: PremisesDevice[]) =>
     devices.length ? (
-      <ul className="row-list" style={{ margin: '0 -14px' }}>
+      <ul className="row-list" style={{ margin: '0 -16px' }}>
         {devices.map(device => (
           <li key={device.device_id}>
             <span className={`dot ${resolveDeviceState(device)}`} />
-            <button type="button" className="ghost grow" style={{ justifyContent: 'flex-start', minHeight: 28, padding: 0 }} onClick={() => onSelect({ kind: 'device', id: device.device_id })}>
+            <button
+              type="button"
+              className="ghost grow"
+              style={{ justifyContent: 'flex-start', minHeight: 28, padding: 0, color: 'var(--text)' }}
+              onClick={() => onSelect({ kind: 'device', id: device.device_id })}
+            >
               {device.label || device.device_id}
             </button>
           </li>
         ))}
       </ul>
     ) : (
-      <p className="muted" style={{ margin: 0 }}>None yet. Drag one from the list below onto the map.</p>
+      <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+        None yet. Drag one from the unplaced list onto the map.
+      </p>
     );
 
   switch (selection.kind) {
-    case 'site': {
-      const site = premises.site;
+    case 'device': {
+      const device = premises.devices.find(d => d.device_id === id);
+      if (!device) return null;
+      const current = device.asset_id
+        ? `asset_id:${device.asset_id}`
+        : device.zone_id
+          ? `zone_id:${device.zone_id}`
+          : device.floor_id
+            ? `floor_id:${device.floor_id}`
+            : `site_id:${device.site_id}`;
+      const name = device.label || device.device_id;
+      const tech = resolveTechnology(device.transport, device.role);
+      const transport = tech === 'ble' ? 'BLE' : tech === 'ble_bridge' ? 'Intermediate gateway' : 'LoRaWAN';
+      const bridgeLabel = device.tracking?.bridges?.[0]?.bridge_device_id ? ` via ${device.tracking.bridges[0].bridge_device_id}` : '';
+      const zone = premises.zones.find(z => z.id === device.zone_id);
+      const floorObj = premises.floors.find(f => f.id === device.floor_id);
+      const asset = premises.assets.find(a => a.id === device.asset_id);
+      const subtitle = [floorObj?.name, zone ? `Region: ${zone.name}` : null, asset?.name].filter(Boolean).join(' · ') || premises.site.name;
+      const activeCmd = latestForDevice(device.device_id);
+      const evaluated = evaluateResourceStatus({
+        connectionState: device.connection_state || device.status,
+        lastSeenAt: device.last_seen_at || device.last_seen,
+        staleAfterSeconds: device.stale_after_seconds,
+        offlineAfterSeconds: device.offline_after_seconds,
+        alarmActive: device.alarm_active,
+        alarmMessage: device.alarm_message,
+        pendingCommandLabel:
+          activeCmd && ['requested', 'queued', 'transmitted'].includes(activeCmd.status)
+            ? `${activeCmd.commandLabel} requested · awaiting report`
+            : null,
+      });
+
       return (
-        <div className="pane-body">
-          {header('site', site.name, deleteButton('site', site.name))}
-          <Section title="Details">
-            <dl className="prop-list" style={{ marginBottom: 10 }}>
-              <dt>Application ID</dt>
-              <dd>
-                <code>{site.id}</code>
-              </dd>
-            </dl>
-            <RecordForm
-              key={`site-${site.id}`}
-              onSave={values => renameSite(site.id, values.name.trim())}
-              run={run}
-              onSaved={onSiteChanged}
-              fields={[{ name: 'name', label: 'Name', value: site.name }]}
-            />
-          </Section>
-          <Section title="Location">
-            {site.mapBounds && <p className="muted">Map locked to {site.attributes?.['pulse-map-label'] || 'this campus'}. Pan and zoom within the campus.</p>}
-            <p>{site.latitude != null && site.longitude != null ? `${site.latitude.toFixed(5)}, ${site.longitude.toFixed(5)} · zoom ${site.zoom ?? '—'}` : 'Not set. Pan and zoom the map to the site, then save the view.'}</p>
-            <button
-              type="button"
-              disabled={view.kind !== 'site' || !!site.mapBounds}
-              onClick={() => {
-                const state = siteView.current;
-                if (state) void run(() => saveSiteView(site, state), 'Site location saved');
-              }}
-            >
-              <Icon name="pin" /> Use current map view
-            </button>
-          </Section>
-          <Section title="Add">
-            <div className="action-row">
-              <button type="button" onClick={() => onCreate('building', { site_id: site.id })}>
-                <Icon name="building" /> Building
+        <>
+          {inspectorHeader(`End device · ${transport}${bridgeLabel}`, name, subtitle)}
+          <div className="inspector-tabs" role="tablist">
+            {(['overview', 'events', 'edit', 'technical'] as const).map(t => (
+              <button
+                key={t}
+                type="button"
+                role="tab"
+                aria-selected={tab === t}
+                onClick={() => onTabChange(t)}
+              >
+                {t === 'overview' ? 'Overview' : t === 'events' ? 'Events' : t === 'edit' ? 'Placement' : 'Technical'}
               </button>
-              <button type="button" onClick={() => onCreate('zone', { site_id: site.id })}>
-                <Icon name="zone" /> Outdoor zone
-              </button>
-              <button type="button" onClick={() => onCreate('asset', { site_id: site.id })}>
-                <Icon name="cube" /> Asset
-              </button>
-            </div>
-          </Section>
-        </div>
+            ))}
+          </div>
+          <div className="pane-body">
+            {tab === 'overview' && (
+              <div className="inspector-stack">
+                <ConditionCell status={evaluated} size={20} />
+                <SignalStrip signals={evaluated.signals} />
+
+                {activeCmd && (
+                  <CommandInlineCard command={activeCmd} onCancel={() => cancelCommand(activeCmd.id)} />
+                )}
+
+                <Readings device={device} />
+
+                <div className="inspector-actions">
+                  <Link className="btn primary" href={deviceHref(siteId, device.device_id)}>
+                    <span>Open device</span>
+                    <Icon name="arrow" size={16} />
+                  </Link>
+                  <button type="button" className="ghost" onClick={onRelocate}>
+                    <Icon name="move" size={16} />
+                    <span>Relocate</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {tab === 'events' && (
+              <div className="pane-section" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+                {activeCmd && <CommandLifecycleTimeline command={activeCmd} />}
+                <div>
+                  <h3>Status &amp; alerts</h3>
+                  {device.alarm_active ? (
+                    <div className="pane-note bad" style={{ marginBottom: 12 }}>
+                      {device.alarm_message || 'Alarm active'}
+                    </div>
+                  ) : (
+                    <p className="muted">No active alarms on this device.</p>
+                  )}
+                </div>
+                {device.role === 'ble_tracker' && device.tracking?.bridges?.length ? (
+                  <div>
+                    <h3>Indoor tracking bridges</h3>
+                    <ul className="row-list" style={{ margin: '0 -16px' }}>
+                      {device.tracking.bridges.map(b => (
+                        <li key={b.bridge_device_id}>
+                          <span className="grow">{b.bridge_device_id}</span>
+                          <span className="tree-meta">{b.rssi} dBm</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+              </div>
+            )}
+
+            {tab === 'edit' && (
+              <>
+                <Section title="Belongs to">
+                  <select
+                    aria-label="Device location"
+                    value={current}
+                    style={{ width: '100%' }}
+                    onChange={event => {
+                      const index = event.target.value.indexOf(':');
+                      const key = event.target.value.slice(0, index);
+                      const value = event.target.value.slice(index + 1);
+                      const target: Place =
+                        key === 'asset_id'
+                          ? { asset_id: value }
+                          : key === 'zone_id'
+                            ? { zone_id: value }
+                            : key === 'floor_id'
+                              ? { floor_id: value }
+                              : {};
+                      const targetFloor =
+                        key === 'floor_id'
+                          ? value
+                          : key === 'zone_id'
+                            ? premises.zones.find(z => z.id === value)?.floor_id
+                            : key === 'asset_id'
+                              ? assetFloorId(premises, premises.assets.find(a => a.id === value)!)
+                              : null;
+                      const keep = (targetFloor ?? null) === (device.floor_id ?? null);
+                      const point = keep && device.x != null && device.y != null ? { x: device.x, y: device.y } : null;
+                      void run(
+                        () => placeDevice(siteId, device, target, !!targetFloor, point),
+                        keep ? 'Device moved' : 'Device moved; drag it onto its new map',
+                      );
+                    }}
+                  >
+                    <LocationOptions premises={premises} withAssets />
+                  </select>
+                </Section>
+                <Section title="Map position">
+                  <div className="action-row">
+                    <button
+                      type="button"
+                      className="secondary"
+                      disabled={device.x == null}
+                      onClick={() => {
+                        const target: Place = device.asset_id
+                          ? { asset_id: device.asset_id }
+                          : device.zone_id
+                            ? { zone_id: device.zone_id }
+                            : device.floor_id
+                              ? { floor_id: device.floor_id }
+                              : {};
+                        void run(() => placeDevice(siteId, device, target, !!device.floor_id, null), 'Removed from the map');
+                      }}
+                    >
+                      Remove pin
+                    </button>
+                    <button
+                      type="button"
+                      className="danger"
+                      onClick={() => void run(() => unplaceDevice(siteId, device.device_id), 'Device unassigned from the site')}
+                    >
+                      Unassign from site
+                    </button>
+                  </div>
+                </Section>
+              </>
+            )}
+
+            {tab === 'technical' && (
+              <Section title="Identifiers & profile">
+                <dl className="prop-list">
+                  <dt>Device ID</dt>
+                  <dd>
+                    <code>{device.device_id}</code>
+                  </dd>
+                  {device.dev_eui && (
+                    <>
+                      <dt>DevEUI</dt>
+                      <dd>
+                        <code>{device.dev_eui}</code>
+                      </dd>
+                    </>
+                  )}
+                  <dt>Transport</dt>
+                  <dd>
+                    <TechnologyTag kind={tech} size="sm" />
+                  </dd>
+                  <dt>Profile</dt>
+                  <dd>{device.profile_name || '—'}</dd>
+                  <dt>Coordinates</dt>
+                  <dd>{device.x != null && device.y != null ? `${device.x}, ${device.y}` : 'Unplaced'}</dd>
+                  <dt>Last seen</dt>
+                  <dd>{device.last_seen_at ? new Date(device.last_seen_at).toLocaleString() : 'Never'}</dd>
+                </dl>
+              </Section>
+            )}
+          </div>
+        </>
       );
     }
+
+    case 'site': {
+      const site = premises.site;
+      const onlineCount = premises.devices.filter(d => resolveDeviceState(d) === 'online').length;
+      const attentionDevices = premises.devices.filter(d => ['alert', 'offline'].includes(resolveDeviceState(d)));
+      return (
+        <>
+          {inspectorHeader('Site · TTS application', site.name, `${premises.buildings.length} buildings · ${premises.devices.length} devices`)}
+          <div className="inspector-tabs" role="tablist">
+            {(['overview', 'edit'] as const).map(t => (
+              <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => onTabChange(t)}>
+                {t === 'overview' ? 'Overview' : 'Edit'}
+              </button>
+            ))}
+          </div>
+          <div className="pane-body">
+            {tab !== 'edit' ? (
+              <>
+                <div className="inspector-stack">
+                  <div className="reading-tile-grid">
+                    <div className="reading-tile">
+                      <span className="reading-tile-label">Devices online</span>
+                      <span className="reading-tile-value">
+                        {onlineCount} <span className="reading-tile-unit">/ {premises.devices.length}</span>
+                      </span>
+                    </div>
+                    <div className="reading-tile">
+                      <span className="reading-tile-label">Need attention</span>
+                      <span className="reading-tile-value">{attentionDevices.length}</span>
+                    </div>
+                    <div className="reading-tile">
+                      <span className="reading-tile-label">Buildings</span>
+                      <span className="reading-tile-value">{premises.buildings.length}</span>
+                    </div>
+                    <div className="reading-tile">
+                      <span className="reading-tile-label">Gateways</span>
+                      <span className="reading-tile-value">{premises.gateways.length}</span>
+                    </div>
+                  </div>
+                  <div className="action-row">
+                    <button type="button" className="primary" onClick={() => onCreate('building', { site_id: site.id })}>
+                      <Icon name="building" size={16} /> Building
+                    </button>
+                    <button type="button" className="secondary" onClick={() => onCreate('zone', { site_id: site.id })}>
+                      <Icon name="zone" size={16} /> Outdoor region
+                    </button>
+                    <button type="button" className="ghost" onClick={() => onCreate('asset', { site_id: site.id })}>
+                      <Icon name="cube" size={16} /> Asset
+                    </button>
+                  </div>
+                </div>
+                <Section title={`Needs attention (${attentionDevices.length})`}>
+                  {attentionDevices.length ? (
+                    <ul className="row-list" style={{ margin: '0 -16px' }}>
+                      {attentionDevices.map(device => {
+                        const state = resolveDeviceState(device);
+                        return (
+                          <li key={device.device_id}>
+                            <span className={`dot ${state}`} />
+                            <button
+                              type="button"
+                              className="ghost grow"
+                              style={{ justifyContent: 'flex-start', minHeight: 28, padding: 0, color: 'var(--text)' }}
+                              onClick={() => onSelect({ kind: 'device', id: device.device_id })}
+                            >
+                              {device.label || device.device_id}
+                            </button>
+                            <span className="tree-meta">{device.alarm_active ? device.alarm_message : STATUS_LABELS[state]}</span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ) : (
+                    <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+                      All devices are healthy.
+                    </p>
+                  )}
+                </Section>
+              </>
+            ) : (
+              <>
+                <Section title="Details">
+                  <dl className="prop-list" style={{ marginBottom: 12 }}>
+                    <dt>Application ID</dt>
+                    <dd>
+                      <code>{site.id}</code>
+                    </dd>
+                  </dl>
+                  <RecordForm
+                    key={`site-${site.id}`}
+                    onSave={values => renameSite(site.id, values.name.trim())}
+                    run={run}
+                    onSaved={onSiteChanged}
+                    fields={[{ name: 'name', label: 'Name', value: site.name }]}
+                  />
+                </Section>
+                <Section title="Map centre">
+                  {site.mapBounds && (
+                    <p className="muted">Map locked to {site.attributes?.['pulse-map-label'] || 'this campus'}.</p>
+                  )}
+                  <p>
+                    {site.latitude != null && site.longitude != null
+                      ? `${site.latitude.toFixed(5)}, ${site.longitude.toFixed(5)} · zoom ${site.zoom ?? '—'}`
+                      : 'Not set. Pan and zoom the map to the site, then save the view.'}
+                  </p>
+                  <div className="action-row">
+                    <button
+                      type="button"
+                      className="secondary"
+                      disabled={view.kind !== 'site' || !!site.mapBounds}
+                      onClick={() => {
+                        const state = siteView.current;
+                        if (state) void run(() => saveSiteView(site, state), 'Site location saved');
+                      }}
+                    >
+                      <Icon name="pin" size={16} /> Use current map view
+                    </button>
+                    <button type="button" className="danger" onClick={() => onDelete('site', site.id, site.name)}>
+                      <Icon name="trash" size={16} /> Delete site
+                    </button>
+                  </div>
+                </Section>
+              </>
+            )}
+          </div>
+        </>
+      );
+    }
+
     case 'building': {
       const building = premises.buildings.find(b => b.id === id);
       if (!building) return null;
       const floors = floorStack(premises, building.id);
       return (
-        <div className="pane-body">
-          {header('building', building.name, <>
-            <Link className="icon-button" href={buildingHref(siteId, building.id)} title="Open building" aria-label="Open building"><Icon name="arrow" /></Link>
-            {deleteButton('building', building.name)}
-          </>)}
-          <Section title="Details">
-            <RecordForm key={`b-${building.id}`} onSave={values => updateEntity(siteId, 'building', building.id, { name: values.name })} run={run} fields={[{ name: 'name', label: 'Name', value: building.name }]} />
-          </Section>
-          <Section title="Footprint">
-            <p>{building.footprint ? 'Drawn on the site map.' : 'Not drawn yet.'}</p>
-            <button type="button" onClick={() => onDraw('building', building.id, { kind: 'site' })}>
-              <Icon name="pencil" /> {building.footprint ? 'Redraw footprint' : 'Draw footprint'}
-            </button>
-          </Section>
-          <Section title={`Floors (${floors.length})`}>
-            {floors.length > 0 && (
-              <div className="floor-stack" style={{ padding: '0 0 10px' }}>
-                {floors.map(f => (
-                  <button key={f.id} type="button" className="floor-stack-item" onClick={() => onOpenFloor(f.id)}>
-                    <span className="floor-level">{f.floor_number || '—'}</span>
-                    <span>{f.name}</span>
-                    <span className="tree-meta">{premises.devices.filter(d => d.floor_id === f.id).length} devices</span>
+        <>
+          {inspectorHeader('Building', building.name, `${premises.site.name} · ${floors.length} floor(s)`)}
+          <div className="inspector-tabs" role="tablist">
+            {(['overview', 'edit'] as const).map(t => (
+              <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => onTabChange(t)}>
+                {t === 'overview' ? 'Overview' : 'Edit'}
+              </button>
+            ))}
+          </div>
+          <div className="pane-body">
+            {tab === 'overview' ? (
+              <>
+                <Section title={`Floors (${floors.length})`}>
+                  {floors.length > 0 && (
+                    <div className="floor-stack" style={{ margin: '0 -16px 12px' }}>
+                      {floors.map(f => (
+                        <button key={f.id} type="button" className="floor-stack-item" onClick={() => onOpenFloor(f.id)}>
+                          <span className="floor-level">{f.floor_number || '—'}</span>
+                          <span>{f.name}</span>
+                          <span className="tree-meta">{premises.devices.filter(d => d.floor_id === f.id).length} devices</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <div className="action-row">
+                    <button type="button" className="primary" onClick={() => onCreate('floor', { building_id: building.id })}>
+                      <Icon name="plus" size={16} /> Add floor
+                    </button>
+                    <Link className="btn ghost" href={buildingHref(siteId, building.id)}>
+                      <span>Open building</span>
+                      <Icon name="arrow" size={16} />
+                    </Link>
+                  </div>
+                </Section>
+                <Section title="Footprint">
+                  <p>{building.footprint ? 'Drawn on the site map.' : 'Not drawn yet.'}</p>
+                  <button type="button" className="secondary" onClick={() => onDraw('building', building.id, { kind: 'site' })}>
+                    <Icon name="draw" size={16} /> {building.footprint ? 'Redraw footprint' : 'Draw footprint'}
                   </button>
-                ))}
-              </div>
+                </Section>
+              </>
+            ) : (
+              <Section title="Details">
+                <RecordForm
+                  key={`b-${building.id}`}
+                  onSave={values => updateEntity(siteId, 'building', building.id, { name: values.name })}
+                  run={run}
+                  fields={[{ name: 'name', label: 'Name', value: building.name }]}
+                />
+                <div style={{ marginTop: 16 }}>
+                  <button type="button" className="danger" onClick={() => onDelete('building', building.id, building.name)}>
+                    <Icon name="trash" size={16} /> Delete building
+                  </button>
+                </div>
+              </Section>
             )}
-            <button type="button" onClick={() => onCreate('floor', { building_id: building.id })}>
-              <Icon name="plus" /> Add floor
-            </button>
-          </Section>
-        </div>
+          </div>
+        </>
       );
     }
+
     case 'floor': {
       const floor = premises.floors.find(f => f.id === id);
       if (!floor) return null;
+      const bldg = premises.buildings.find(b => b.id === floor.building_id);
+      const floorDevices = premises.devices.filter(d => d.floor_id === floor.id);
       return (
-        <div className="pane-body">
-          {header('floor', floor.name, deleteButton('floor', floor.name))}
-          <Section title="Details">
-            <RecordForm
-              key={`f-${floor.id}`}
-              onSave={values => updateEntity(siteId, 'floor', floor.id, { name: values.name, floor_number: values.floor_number || null })}
-              run={run}
-              fields={[{ name: 'name', label: 'Name', value: floor.name }, { name: 'floor_number', label: 'Level', value: floor.floor_number, hint: '0 = ground, negative = below ground' }]}
-            />
-          </Section>
-          <Section title="Floor plan">
-            <p>{floor.image_path ? `${floor.image_width} × ${floor.image_height} px` : 'No floor plan yet.'}</p>
-            <div className="action-row">
-              {view.kind !== 'floor' || view.floorId !== floor.id ? (
-                <button type="button" onClick={() => onOpenFloor(floor.id)}>
-                  <Icon name="layers" /> Show on map
-                </button>
-              ) : null}
-              <FloorPlanUpload siteId={siteId} floorId={floor.id} onUploaded={() => void run(async () => {})} onError={() => undefined} />
-            </div>
-          </Section>
-          <Section title="Add">
-            <div className="action-row">
-              <button type="button" onClick={() => onCreate('zone', { floor_id: floor.id })}>
-                <Icon name="zone" /> Zone
+        <>
+          {inspectorHeader('Floor', floor.name, `${bldg?.name ?? premises.site.name} · ${floorDevices.length} devices`)}
+          <div className="inspector-tabs" role="tablist">
+            {(['overview', 'edit'] as const).map(t => (
+              <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => onTabChange(t)}>
+                {t === 'overview' ? 'Overview' : 'Edit'}
               </button>
-              <button type="button" onClick={() => onCreate('asset', { floor_id: floor.id })}>
-                <Icon name="cube" /> Asset
-              </button>
-            </div>
-          </Section>
-          <Section title="Devices on this floor">{deviceList(premises.devices.filter(d => d.floor_id === floor.id))}</Section>
-        </div>
+            ))}
+          </div>
+          <div className="pane-body">
+            {tab === 'overview' ? (
+              <>
+                <Section title="Blueprint">
+                  <p>{floor.image_path ? `${floor.image_width} × ${floor.image_height} px` : 'No blueprint uploaded yet.'}</p>
+                  <div className="action-row">
+                    {view.kind !== 'floor' || view.floorId !== floor.id ? (
+                      <button type="button" className="primary" onClick={() => onOpenFloor(floor.id)}>
+                        <Icon name="map" size={16} /> Open floor map
+                      </button>
+                    ) : null}
+                    <FloorPlanUpload siteId={siteId} floorId={floor.id} onUploaded={() => void run(async () => {})} onError={() => undefined} />
+                  </div>
+                </Section>
+                <Section title="Add on floor">
+                  <div className="action-row">
+                    <button type="button" className="secondary" onClick={() => onCreate('zone', { floor_id: floor.id })}>
+                      <Icon name="draw" size={16} /> Region
+                    </button>
+                    <button type="button" className="ghost" onClick={() => onCreate('asset', { floor_id: floor.id })}>
+                      <Icon name="cube" size={16} /> Asset
+                    </button>
+                  </div>
+                </Section>
+                <Section title={`Devices (${floorDevices.length})`}>{deviceList(floorDevices)}</Section>
+              </>
+            ) : (
+              <Section title="Details">
+                <RecordForm
+                  key={`f-${floor.id}`}
+                  onSave={values => updateEntity(siteId, 'floor', floor.id, { name: values.name, floor_number: values.floor_number || null })}
+                  run={run}
+                  fields={[
+                    { name: 'name', label: 'Name', value: floor.name },
+                    { name: 'floor_number', label: 'Level', value: floor.floor_number, hint: '0 = ground, negative = below ground' },
+                  ]}
+                />
+                <div style={{ marginTop: 16 }}>
+                  <button type="button" className="danger" onClick={() => onDelete('floor', floor.id, floor.name)}>
+                    <Icon name="trash" size={16} /> Delete floor
+                  </button>
+                </div>
+              </Section>
+            )}
+          </div>
+        </>
       );
     }
+
     case 'zone': {
       const zone = premises.zones.find(z => z.id === id);
       if (!zone) return null;
+      const zoneAssets = premises.assets.filter(a => a.zone_id === zone.id);
+      const zoneDevices = premises.devices.filter(d => d.zone_id === zone.id);
       return (
-        <div className="pane-body">
-          {header('zone', zone.name, deleteButton('zone', zone.name))}
-          <Section title="Details">
-            <RecordForm key={`z-${zone.id}`} onSave={values => updateEntity(siteId, 'zone', zone.id, { name: values.name })} run={run} fields={[{ name: 'name', label: 'Name', value: zone.name }]} />
-          </Section>
-          <Section title="Shape">
-            <p>{zone.geometry ? `Drawn on the ${zone.floor_id ? 'floor plan' : 'site map'}.` : 'Not drawn yet.'}</p>
-            <button type="button" onClick={() => onDraw('zone', zone.id, mapOf(zone))}>
-              <Icon name="pencil" /> {zone.geometry ? 'Redraw zone' : 'Draw zone'}
-            </button>
-          </Section>
-          <Section title="Add">
-            <button type="button" onClick={() => onCreate('asset', { zone_id: zone.id })}>
-              <Icon name="cube" /> Asset in this zone
-            </button>
-          </Section>
-          <Section title="Devices in this zone">{deviceList(premises.devices.filter(d => d.zone_id === zone.id))}</Section>
-        </div>
+        <>
+          {inspectorHeader('Region', zone.name, `${zone.floor_id ? 'Indoor region' : 'Outdoor region'} · ${zoneDevices.length} devices`)}
+          <div className="inspector-tabs" role="tablist">
+            {(['overview', 'edit'] as const).map(t => (
+              <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => onTabChange(t)}>
+                {t === 'overview' ? 'Overview' : 'Edit'}
+              </button>
+            ))}
+          </div>
+          <div className="pane-body">
+            {tab === 'overview' ? (
+              <>
+                <Section title="Boundary">
+                  <p>{zone.geometry ? `Drawn on the ${zone.floor_id ? 'floor plan' : 'site map'}.` : 'Not drawn yet.'}</p>
+                  <div className="action-row">
+                    <button type="button" className="primary" onClick={() => onDraw('zone', zone.id, mapOf(zone))}>
+                      <Icon name="draw" size={16} /> {zone.geometry ? 'Redraw region' : 'Draw region'}
+                    </button>
+                    <button type="button" className="ghost" onClick={() => onCreate('asset', { zone_id: zone.id })}>
+                      <Icon name="cube" size={16} /> Add asset
+                    </button>
+                  </div>
+                </Section>
+                {zoneAssets.length > 0 && (
+                  <Section title={`Assets (${zoneAssets.length})`}>
+                    <ul className="row-list" style={{ margin: '0 -16px' }}>
+                      {zoneAssets.map(a => (
+                        <li key={a.id}>
+                          <Icon name="cube" size={16} />
+                          <Link className="grow" href={assetHref(siteId, a.id)}>
+                            {a.name}
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  </Section>
+                )}
+                <Section title={`Devices (${zoneDevices.length})`}>{deviceList(zoneDevices)}</Section>
+              </>
+            ) : (
+              <Section title="Details">
+                <RecordForm
+                  key={`z-${zone.id}`}
+                  onSave={values => updateEntity(siteId, 'zone', zone.id, { name: values.name })}
+                  run={run}
+                  fields={[{ name: 'name', label: 'Name', value: zone.name }]}
+                />
+                <div style={{ marginTop: 16 }}>
+                  <button type="button" className="danger" onClick={() => onDelete('zone', zone.id, zone.name)}>
+                    <Icon name="trash" size={16} /> Delete region
+                  </button>
+                </div>
+              </Section>
+            )}
+          </div>
+        </>
       );
     }
+
     case 'asset': {
       const asset = premises.assets.find(a => a.id === id);
       if (!asset) return null;
       const current = asset.zone_id ? `zone_id:${asset.zone_id}` : asset.floor_id ? `floor_id:${asset.floor_id}` : `site_id:${asset.site_id}`;
+      const assetDevices = premises.devices.filter(d => d.asset_id === asset.id);
       return (
-        <div className="pane-body">
-          {header('asset', asset.name, <>
-            <Link className="icon-button" href={assetHref(siteId, asset.id)} title="Open asset" aria-label="Open asset"><Icon name="arrow" /></Link>
-            {deleteButton('asset', asset.name)}
-          </>)}
-          <Section title="Details">
-            <RecordForm key={`a-${asset.id}`} onSave={values => updateEntity(siteId, 'asset', asset.id, { name: values.name })} run={run} fields={[{ name: 'name', label: 'Name', value: asset.name }]} />
-          </Section>
-          <Section title="Location">
-            <select
-              aria-label="Asset location"
-              value={current}
-              style={{ width: '100%' }}
-              onChange={event => {
-                const index = event.target.value.indexOf(':');
-                const key = event.target.value.slice(0, index);
-                const value = event.target.value.slice(index + 1);
-                const fields = key === 'zone_id' ? { zone_id: value, floor_id: null } : key === 'floor_id' ? { floor_id: value, zone_id: null } : { floor_id: null, zone_id: null };
-                void run(() => updateEntity(siteId, 'asset', asset.id, fields), 'Asset moved');
-              }}
-            >
-              <LocationOptions premises={premises} />
-            </select>
-          </Section>
-          <Section title="Devices">{deviceList(premises.devices.filter(d => d.asset_id === asset.id))}</Section>
-        </div>
+        <>
+          {inspectorHeader('Asset', asset.name, `${assetDevices.length} attached device(s)`)}
+          <div className="inspector-tabs" role="tablist">
+            {(['overview', 'edit'] as const).map(t => (
+              <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => onTabChange(t)}>
+                {t === 'overview' ? 'Overview' : 'Edit'}
+              </button>
+            ))}
+          </div>
+          <div className="pane-body">
+            {tab === 'overview' ? (
+              <>
+                <Section title="Actions">
+                  <Link className="btn primary" href={assetHref(siteId, asset.id)}>
+                    <span>Open asset</span>
+                    <Icon name="arrow" size={16} />
+                  </Link>
+                </Section>
+                <Section title={`Devices (${assetDevices.length})`}>{deviceList(assetDevices)}</Section>
+              </>
+            ) : (
+              <>
+                <Section title="Details">
+                  <RecordForm
+                    key={`a-${asset.id}`}
+                    onSave={values => updateEntity(siteId, 'asset', asset.id, { name: values.name })}
+                    run={run}
+                    fields={[{ name: 'name', label: 'Name', value: asset.name }]}
+                  />
+                </Section>
+                <Section title="Location">
+                  <select
+                    aria-label="Asset location"
+                    value={current}
+                    style={{ width: '100%' }}
+                    onChange={event => {
+                      const index = event.target.value.indexOf(':');
+                      const key = event.target.value.slice(0, index);
+                      const value = event.target.value.slice(index + 1);
+                      const fields =
+                        key === 'zone_id'
+                          ? { zone_id: value, floor_id: null }
+                          : key === 'floor_id'
+                            ? { floor_id: value, zone_id: null }
+                            : { floor_id: null, zone_id: null };
+                      void run(() => updateEntity(siteId, 'asset', asset.id, fields), 'Asset moved');
+                    }}
+                  >
+                    <LocationOptions premises={premises} />
+                  </select>
+                  <div style={{ marginTop: 16 }}>
+                    <button type="button" className="danger" onClick={() => onDelete('asset', asset.id, asset.name)}>
+                      <Icon name="trash" size={16} /> Delete asset
+                    </button>
+                  </div>
+                </Section>
+              </>
+            )}
+          </div>
+        </>
       );
     }
-    case 'device': {
-      const device = premises.devices.find(d => d.device_id === id);
-      if (!device) return null;
-      const state = resolveDeviceState(device);
-      const current = device.asset_id ? `asset_id:${device.asset_id}` : device.zone_id ? `zone_id:${device.zone_id}` : device.floor_id ? `floor_id:${device.floor_id}` : `site_id:${device.site_id}`;
-      const name = device.label || device.device_id;
-      return (
-        <div className="pane-body">
-          {header('device', name, <Link className="icon-button" href={deviceHref(siteId, device.device_id)} title="Open device page" aria-label="Open device page"><Icon name="arrow" /></Link>)}
-          <Section title="Status">
-            <dl className="prop-list">
-              <dt>State</dt>
-              <dd>
-                <span className={`dot ${state}`} /> {STATUS_LABELS[state]}
-              </dd>
-              <dt>Device ID</dt>
-              <dd>{device.device_id}</dd>
-              <dt>Profile</dt>
-              <dd>{device.profile_name || '—'}</dd>
-            </dl>
-          </Section>
-          <Section title="Belongs to">
-            <select
-              aria-label="Device location"
-              value={current}
-              style={{ width: '100%' }}
-              onChange={event => {
-                const index = event.target.value.indexOf(':');
-                const key = event.target.value.slice(0, index);
-                const value = event.target.value.slice(index + 1);
-                const target: Place = key === 'asset_id' ? { asset_id: value } : key === 'zone_id' ? { zone_id: value } : key === 'floor_id' ? { floor_id: value } : {};
-                const targetFloor = key === 'floor_id' ? value : key === 'zone_id' ? premises.zones.find(z => z.id === value)?.floor_id : key === 'asset_id' ? assetFloorId(premises, premises.assets.find(a => a.id === value)!) : null;
-                const keep = (targetFloor ?? null) === (device.floor_id ?? null);
-                const point = keep && device.x != null && device.y != null ? { x: device.x, y: device.y } : null;
-                void run(() => placeDevice(siteId, device, target, !!targetFloor, point), keep ? 'Device moved' : 'Device moved; drag it onto its new map');
-              }}
-            >
-              <LocationOptions premises={premises} withAssets />
-            </select>
-          </Section>
-          <Section title="Position">
-            <div className="action-row">
-              <button
-                type="button"
-                disabled={device.x == null}
-                onClick={() => {
-                  const target: Place = device.asset_id ? { asset_id: device.asset_id } : device.zone_id ? { zone_id: device.zone_id } : device.floor_id ? { floor_id: device.floor_id } : {};
-                  void run(() => placeDevice(siteId, device, target, !!device.floor_id, null), 'Removed from the map');
-                }}
-              >
-                Remove pin
-              </button>
-              <button type="button" className="danger" onClick={() => void run(() => unplaceDevice(siteId, device.device_id), 'Device unassigned from the site')}>
-                Unassign from site
-              </button>
-            </div>
-          </Section>
-        </div>
-      );
-    }
+
     case 'gateway': {
       const gateway = premises.gateways.find(g => g.id === id);
       if (!gateway) return null;
       return (
-        <div className="pane-body">
-          {header('gateway', gateway.name || gateway.gateway_id)}
-          <Section title="Status">
-            <dl className="prop-list">
-              <dt>Gateway ID</dt>
-              <dd>{gateway.gateway_id}</dd>
-              <dt>Status</dt>
-              <dd>{gateway.status || 'unknown'}</dd>
-              <dt>Last seen</dt>
-              <dd>{gateway.last_seen || '—'}</dd>
-            </dl>
-          </Section>
-          <Section title="Position">
-            <button type="button" className="danger" onClick={() => void run(() => unplaceGateway(siteId, gateway.gateway_id), 'Gateway unassigned from the site')}>
-              Unassign from site
-            </button>
-          </Section>
-        </div>
+        <>
+          {inspectorHeader('Gateway · Physical', gateway.name || gateway.gateway_id, gateway.status || 'unknown')}
+          <div className="pane-body">
+            <Section title="Status">
+              <dl className="prop-list">
+                <dt>Gateway ID</dt>
+                <dd>
+                  <code>{gateway.gateway_id}</code>
+                </dd>
+                <dt>Status</dt>
+                <dd>{gateway.status || 'unknown'}</dd>
+                <dt>Last seen</dt>
+                <dd>{gateway.last_seen || '—'}</dd>
+              </dl>
+            </Section>
+            <Section title="Position">
+              <button
+                type="button"
+                className="danger"
+                onClick={() => void run(() => unplaceGateway(siteId, gateway.gateway_id), 'Gateway unassigned from the site')}
+              >
+                Unassign from site
+              </button>
+            </Section>
+          </div>
+        </>
       );
     }
   }
 }
 
-/** Every container on the site, as <option>s valued "key:id". */
 function LocationOptions({ premises, withAssets = false }: { premises: Premises; withAssets?: boolean }) {
   const buildingName = (floorId?: string | null) => {
     const floor = premises.floors.find(f => f.id === floorId);
@@ -917,7 +1634,7 @@ function LocationOptions({ premises, withAssets = false }: { premises: Premises;
           </option>
         ))}
       </optgroup>
-      <optgroup label="Zones">
+      <optgroup label="Regions">
         {premises.zones.map(z => (
           <option key={z.id} value={`zone_id:${z.id}`}>
             {buildingName(z.floor_id)} · {z.name}

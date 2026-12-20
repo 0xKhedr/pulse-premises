@@ -1,10 +1,8 @@
 import { offlineWatchdog } from './alarms.mjs';
 import { ready } from './db.mjs';
 import { closeEnrollment } from './enrollment.mjs';
-import { collectGatewayAttempts } from './gateways.mjs';
 
-// Background work of the app process: the offline watchdog and the gateway
-// connection journal reader.
+// Background work of the app process: the offline watchdog.
 
 const key = Symbol.for('pulse.runtime');
 
@@ -25,7 +23,6 @@ export function startRuntime() {
     void execute();
   }
   repeat(offlineWatchdog, 30000);
-  repeat(collectGatewayAttempts, 3000);
 }
 
 export function stopRuntime() {

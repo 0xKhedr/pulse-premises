@@ -59,6 +59,9 @@ inline Page gateway(const char* name, const char* identity, const char* radio,
             snprintf(page.rows[3], 22, "%ddBm Age:%lus", rx.rssi, (unsigned long)(rx.ageMs / 1000));
             if (rx.frame[0] == BleRelay::TrackerVersion) {
                 snprintf(page.rows[4], 22, "TRACKER Ref:%ddBm", int(int8_t(rx.frame[13])));
+            } else if (rx.frame[0] == BleRelay::TiltVersion) {
+                snprintf(page.rows[4], 22, "P:%.1f R:%.1f deg",
+                         BleRelay::pitch(rx.frame) / 10.0, BleRelay::roll(rx.frame) / 10.0);
             } else {
                 const int16_t temperature = int16_t((uint16_t(rx.frame[13]) << 8) | rx.frame[14]);
                 snprintf(page.rows[4], 22, "T:%.1fC RH:%.1f%%", temperature / 10.0, rx.frame[15] / 2.0);

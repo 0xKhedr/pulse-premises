@@ -5,7 +5,7 @@ const config = {
   experimental: {
     authInterrupts: true,
   },
-  serverExternalPackages: ['sharp', 'ws', 'nodemailer'],
+  serverExternalPackages: ['sharp'],
   outputFileTracingIncludes: { '/*': ['./server/**/*.sql', './server/**/*.json'] },
   async headers() {
     return [{ source: '/:path*', headers: [

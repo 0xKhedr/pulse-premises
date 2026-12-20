@@ -9,4 +9,4 @@ const PremisesMap = dynamic(() => import('./premises-map'), {
 });
 
 export default PremisesMap;
-export type { PremisesMapProps, SiteViewState } from './premises-map';
+export type { MapLayersState, PremisesMapProps, SiteViewState } from './premises-map';

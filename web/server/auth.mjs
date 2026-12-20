@@ -5,12 +5,12 @@ import { ApiError } from './errors.mjs';
 import { tts } from './tts.mjs';
 
 // Sign-in goes through The Things Stack's OAuth server with the "pulse" client,
-// created by the stack on start (linux/stack-init.sh). The access and refresh
+// created by the stack on start (thethingsnetwork/scripts/stack-init.sh). The access and refresh
 // tokens stay on the server, in pulse.user_sessions; the browser only holds a
 // session cookie.
 
-export const SESSION_COOKIE = 'pulse_session';
-const STATE_COOKIE = 'pulse_oauth_state';
+export const SESSION_COOKIE = flag('PREVIEW_MODE') ? 'pulse_preview_session' : 'pulse_session';
+const STATE_COOKIE = flag('PREVIEW_MODE') ? 'pulse_preview_oauth_state' : 'pulse_oauth_state';
 const CLIENT_ID = 'pulse';
 const SESSION_DAYS = 30;
 const hash = value => createHash('sha256').update(value).digest('hex');
@@ -31,7 +31,7 @@ async function tokenRequest(parameters) {
   const response = await fetch(`${ttsUrl()}/oauth/token`, {
     method: 'POST',
     headers: {
-      Authorization: `Basic ${Buffer.from(`${CLIENT_ID}:${env('PULSE_OAUTH_CLIENT_SECRET')}`).toString('base64')}`,
+      Authorization: `Basic ${Buffer.from(`${CLIENT_ID}:${env('PULSE_OAUTH_CLIENT_SECRET', 'pulse')}`).toString('base64')}`,
       'Content-Type': 'application/x-www-form-urlencoded',
       Accept: 'application/json',
     },

@@ -70,7 +70,7 @@ export default function AssetClient({ siteId, assetId }: { siteId: string; asset
                     </span>
                   </div>
                   {device.alarm_active ? <div className="pane-note bad">{device.alarm_message || 'Alarm active'}</div> : null}
-                  <Readings device={device} />
+                  <Readings device={device} compact />
                 </section>
               );
             })

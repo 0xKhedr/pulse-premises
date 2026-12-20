@@ -16,31 +16,27 @@ export type NavItem = {
 };
 
 export const NAV_SECTIONS: Array<{ title: NavSection; description: string }> = [
-  { title: 'Operate', description: 'Live status, monitoring and alarms' },
-  { title: 'Premises', description: 'Sites, buildings, floors, zones and assets' },
+  { title: 'Operate', description: 'Live status, statistics and alarms' },
+  { title: 'Premises', description: 'Live map, buildings, floors, zones and assets' },
   { title: 'Network', description: 'Devices, gateways and BLE bridges' },
-  { title: 'Device library', description: 'Profiles, sensors and firmware' },
-  { title: 'Administration', description: 'Rules, provisioning and audit trail' },
+  { title: 'Device library', description: 'Sensor profiles, alarm rules and payload decoders' },
+  { title: 'Administration', description: 'Provisioning and audit trail' },
 ];
 
 /** The one list of admin pages: sidebar, breadcrumbs, Ctrl K palette and dashboard tools all read it. */
 export const ADMIN_NAVIGATION: NavItem[] = [
   { href: '/admin', label: 'Overview', section: 'Operate', icon: 'overview', keywords: 'dashboard home' },
   { href: '/dashboards', label: 'Statistics', section: 'Operate', icon: 'sliders', keywords: 'dashboards analytics energy environment occupancy safety comfort reports', siteScoped: true },
-  { href: '/monitor', label: 'Monitor', section: 'Operate', icon: 'monitor', keywords: 'live floor map', siteScoped: true },
-  { href: '/admin/alarms', label: 'Alarms', section: 'Operate', icon: 'bell' },
+  { href: '/admin/alarms', label: 'Alarms', section: 'Operate', icon: 'bell', keywords: 'alerts history settings thresholds rules notifications overrides recipients' },
 
-  { href: '/premises', label: 'Premises', section: 'Premises', icon: 'map', match: ['/sites/'], keywords: 'site map buildings floors floor plans zones assets placement gateways', siteScoped: true },
+  { href: '/premises', label: 'Premises', section: 'Premises', icon: 'map', match: ['/sites/'], keywords: 'monitor live site map buildings floors floor plans zones assets placement gateways', siteScoped: true },
 
   { href: '/device-capabilities-manager', label: 'Devices', section: 'Network', icon: 'device', keywords: 'enrollment downlink capabilities nodes' },
   { href: '/gateway-monitor', label: 'Gateways', section: 'Network', icon: 'gateway', keywords: 'lorawan' },
   { href: '/admin/ble-bridges', label: 'Intermediate gateways', section: 'Network', icon: 'bluetooth', keywords: 'ble bridges sensors' },
 
   { href: '/sensor-profile-manager', label: 'Sensor profiles', section: 'Device library', icon: 'sliders', match: ['/sensor-profile-editor'], keywords: 'decoder formatter telemetry' },
-  { href: '/sensor-catalog-manager', label: 'Sensor catalog', section: 'Device library', icon: 'catalog', keywords: 'hardware models' },
-  { href: '/firmware-module-manager', label: 'Firmware modules', section: 'Device library', icon: 'code', keywords: 'drivers libraries' },
 
-  { href: '/alarm-settings-page', label: 'Alarm settings', section: 'Administration', icon: 'bell', keywords: 'thresholds rules notifications' },
   { href: '/admin/provision-options', label: 'Provisioning', section: 'Administration', icon: 'settings', keywords: 'provision options' },
   { href: '/admin/audit-log', label: 'Audit log', section: 'Administration', icon: 'log' },
 ];

@@ -4,7 +4,7 @@ import Workspace from '@/components/layout/workspace';
 import AdminAlarmsClient from '@/components/alarms/admin-alarms-client';
 
 export const dynamic = 'force-dynamic';
-export const metadata: Metadata = { title: 'Alarms | Smart Building' };
+export const metadata: Metadata = { title: 'Alarms | Pulse Premises' };
 
 export default async function AdminAlarmsPage() {
   const user = await requireUser('/admin/alarms');

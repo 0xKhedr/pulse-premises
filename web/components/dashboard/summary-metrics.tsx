@@ -18,7 +18,7 @@ export function SummaryMetrics({ data, loading }: { data: PortfolioSummary | nul
     },
     {
       label: 'Gateways online',
-      value: formatCount(gateways?.online),
+      value: formatCount(gateways?.stats_available ? gateways.online : null),
       caption: `of ${plural(gateways?.total, 'gateway')}`,
       href: '/gateway-monitor',
       link: 'View gateways',

@@ -1,10 +1,12 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import Link from 'next/link';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { pulse, requestJson } from '@/lib/api-client';
 import { useSite } from '@/components/layout/site-context';
 import { usePulseEvents } from '@/lib/use-events';
+import { ConnectionBanner, EmptyState, ErrorState, LoadingState } from '@/components/ui/pulse-inventory';
+import AlarmSettingsClient from './alarm-settings-client';
 
 type AlarmRecord = {
   id: string;
@@ -41,6 +43,22 @@ function severityPillClass(severity?: string | null): string {
 
 export default function AdminAlarmsClient() {
   const { siteId } = useSite();
+  const router = useRouter();
+  const pathname = usePathname();
+  const params = useSearchParams();
+  const tab = params.get('tab') === 'settings' ? 'settings' : 'history';
+
+  const setTab = useCallback(
+    (next: 'history' | 'settings') => {
+      const query = new URLSearchParams(params.toString());
+      if (next === 'settings') query.set('tab', 'settings');
+      else query.delete('tab');
+      const qs = query.toString();
+      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    },
+    [router, pathname, params],
+  );
+
   const [statusFilter, setStatusFilter] = useState<string>('');
   const [severityFilter, setSeverityFilter] = useState<string>('');
   const [search, setSearch] = useState<string>('');
@@ -181,20 +199,50 @@ export default function AdminAlarmsClient() {
     <>
       <section className="header">
         <p className="eyebrow">Operations &amp; alerts</p>
-        <h1>Alarm history</h1>
-        <p>View active, acknowledged, and resolved alarms from smart building nodes.</p>
+        <h1>Alarms</h1>
+        <p>
+          View active, acknowledged, and resolved alarms, and manage per-device threshold overrides
+          and notification settings.
+        </p>
       </section>
 
+      <div className="tab-bar" role="tablist" aria-label="Alarm sections">
+        <button
+          type="button"
+          className="tab-btn"
+          role="tab"
+          aria-selected={tab === 'history'}
+          onClick={() => setTab('history')}
+        >
+          History
+        </button>
+        <button
+          type="button"
+          className="tab-btn"
+          role="tab"
+          aria-selected={tab === 'settings'}
+          onClick={() => setTab('settings')}
+        >
+          Settings
+        </button>
+      </div>
+
+      {tab === 'settings' ? (
+        <div role="tabpanel" aria-label="Settings">
+          <AlarmSettingsClient />
+        </div>
+      ) : (
+        <div role="tabpanel" aria-label="History">
       <div
         style={{
           display: 'grid',
           gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-          gap: 14,
-          marginBottom: 20,
+          gap: 16,
+          marginBottom: 24,
         }}
       >
         <div className="summary-card">
-          <div className="label">Total Loaded</div>
+          <div className="label">Total loaded</div>
           <div className="value">
             {counts.total}
           </div>
@@ -287,49 +335,56 @@ export default function AdminAlarmsClient() {
         <a className="btn secondary" href={exportHref}>
           Export CSV
         </a>
-
-        <Link className="btn secondary" href="/alarm-settings-page">
-          Alarm settings
-        </Link>
       </div>
 
       {feedback && (
-        <div
-          role="status"
-          className={`status ${feedback.tone}`}
-          style={{ marginBottom: 16 }}
+        <ConnectionBanner
+          tone={feedback.tone === 'good' ? 'ok' : 'err'}
+          onDismiss={() => setFeedback(null)}
         >
           {feedback.text}
-        </div>
+        </ConnectionBanner>
       )}
 
-      <div className="card">
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            gap: 12,
-            flexWrap: 'wrap',
-            marginBottom: 12,
-          }}
-        >
-          <h2 style={{ margin: 0 }}>Alarms</h2>
-          <span className="muted">
-            Showing {filteredAlarms.length} of {alarms.length} loaded alarm(s)
-          </span>
+      <div className="pi-inventory">
+        <div className="pi-inventory-header">
+          <div>
+            <h2>Alarms</h2>
+            <p>
+              Showing {filteredAlarms.length} of {alarms.length} loaded alarm(s)
+            </p>
+          </div>
         </div>
 
         {loading && !alarms.length ? (
-          <div className="empty-state">Loading alarms…</div>
+          <div style={{ padding: 16 }}>
+            <LoadingState label="Loading alarms" lines={4} />
+          </div>
         ) : error ? (
-          <div className="status bad">
-            Error: {error}
+          <div style={{ padding: 16 }}>
+            <ErrorState
+              title="Couldn't load alarms"
+              description={`${error} Nothing was changed.`}
+              onRetry={() => void loadAlarms(statusFilter)}
+            />
           </div>
         ) : !filteredAlarms.length ? (
-          <div className="empty-state">No alarms found for this filter.</div>
+          <div style={{ padding: 16 }}>
+            <EmptyState
+              icon="bell"
+              title="No alarms found for this filter"
+              description="Active, acknowledged and resolved alarms from devices in this site will appear here."
+              action={
+                (statusFilter || severityFilter || search) ? (
+                  <button type="button" className="secondary small" onClick={handleReset}>
+                    Reset filters
+                  </button>
+                ) : undefined
+              }
+            />
+          </div>
         ) : (
-          <div className="table-wrap">
+          <div className="table-wrap" style={{ border: 0, borderTop: '1px solid var(--border)' }}>
             <table>
               <thead>
                 <tr>
@@ -353,10 +408,10 @@ export default function AdminAlarmsClient() {
                     <tr key={alarm.id}>
                       <td>
                         <div style={{ display: 'grid', gap: 6, justifyItems: 'start' }}>
-                          <span className={`status-pill ${status}`}>{status.toUpperCase()}</span>
+                          <span className={`status-pill ${status}`}>{status.charAt(0).toUpperCase() + status.slice(1)}</span>
                           {alarm.severity && (
                             <span className={severityPillClass(alarm.severity)}>
-                              {alarm.severity.toUpperCase()}
+                              {alarm.severity.charAt(0).toUpperCase() + alarm.severity.slice(1)}
                             </span>
                           )}
                         </div>
@@ -433,6 +488,8 @@ export default function AdminAlarmsClient() {
           </div>
         )}
       </div>
+        </div>
+      )}
     </>
   );
 }
