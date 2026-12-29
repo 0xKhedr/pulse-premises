@@ -2,7 +2,7 @@
 // payload itself; do not map a bridge's children into its own telemetry.
 function decodeUplink(input) {
     if (input.fPort === 30 && input.bytes.length === 27
-        && [0xB1, 0xB2, 0xB3].indexOf(input.bytes[0]) !== -1) {
+        && [0xB1, 0xB2, 0xB3, 0xB4, 0xB5, 0xB6].indexOf(input.bytes[0]) !== -1) {
         return {data:{bridge_frame:true}};
     }
     // Solar bridges also send their own DS18B20 channels as Cayenne LPP.

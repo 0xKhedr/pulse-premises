@@ -7,6 +7,9 @@ namespace BleRelay {
 constexpr uint8_t Version = 0xB1;
 constexpr uint8_t TrackerVersion = 0xB2;
 constexpr uint8_t TiltVersion = 0xB3;
+constexpr uint8_t MeterVersion = 0xB4;
+constexpr uint8_t MeterCandidateVersion = 0xB5;
+constexpr uint8_t MeterUnreadableVersion = 0xB6;
 constexpr uint8_t DataPort = 30;
 constexpr uint8_t HeartbeatPort = 32;
 constexpr size_t BodySize = 16;
@@ -53,6 +56,23 @@ inline void tiltBody(uint8_t* frame, const uint8_t* identity, uint64_t counter,
     frame[15] = r & 0xFF;
 }
 
+// Meter values are sent in hundredths (18.48 -> 1848) using the 24-bit data area.
+inline uint32_t meterValue100(const uint8_t* frame) {
+    return (uint32_t(frame[13]) << 16) | (uint32_t(frame[14]) << 8) | frame[15];
+}
+inline void meterBody(uint8_t* frame, const uint8_t* identity, uint64_t counter,
+                      uint32_t value100, uint8_t version = MeterVersion) {
+    body(frame, identity, counter, 0, 0);
+    frame[0] = version;
+    frame[13] = uint8_t(value100 >> 16);
+    frame[14] = uint8_t(value100 >> 8);
+    frame[15] = uint8_t(value100);
+}
+inline void meterUnreadableBody(uint8_t* frame, const uint8_t* identity, uint64_t counter) {
+    body(frame, identity, counter, 0, 0);
+    frame[0] = MeterUnreadableVersion;
+}
+
 inline bool valid(const uint8_t* frame, size_t length) {
     if (!frame || length != FrameSize) return false;
     if (frame[0] == TiltVersion) {
@@ -64,6 +84,10 @@ inline bool valid(const uint8_t* frame, size_t length) {
     } else if (frame[0] == Version) {
         const int16_t temperature = int16_t((uint16_t(frame[13]) << 8) | frame[14]);
         if (temperature < -800 || temperature > 1250 || frame[15] > 200) return false;
+    } else if (frame[0] == MeterVersion || frame[0] == MeterCandidateVersion) {
+        // Any nonnegative 24-bit value is valid; units are hundredths.
+    } else if (frame[0] == MeterUnreadableVersion) {
+        if (frame[13] || frame[14] || frame[15]) return false;
     } else return false;
     bool allZero = true, allFF = true;
     for (size_t i = 1; i < 7; ++i) { allZero &= frame[i] == 0; allFF &= frame[i] == 0xFF; }
