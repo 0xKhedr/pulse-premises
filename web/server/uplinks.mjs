@@ -3,7 +3,7 @@ import { audit } from './audit.mjs';
 import { env, flag, integer } from './config.mjs';
 import { insert, one, pick, query, transaction, update } from './db.mjs';
 import { ApiError, check } from './errors.mjs';
-import { evaluateAlarms, evaluateHealth, publishAlarm, refreshAlarmState } from './alarms.mjs';
+import { evaluateAlarms, evaluateHealth, publishAlarm, refreshAlarmState, sendAlarmEmail } from './alarms.mjs';
 import { routeBleSample, requireBridge } from './ble.mjs';
 import { routeBleAcknowledgment } from './ble-control.mjs';
 import { applyProfile, createDeviceRow, defaultProfile, deviceRow } from './end-devices.mjs';
@@ -28,7 +28,7 @@ export async function linkApplication(session, applicationId) {
     await tts(session, 'PUT', `/api/v3/as/webhooks/${enc(applicationId)}/${WEBHOOK_ID}`, {
       webhook: {
         ids: { application_ids: { application_id: applicationId }, webhook_id: WEBHOOK_ID },
-        base_url: `${env('PULSE_WEBHOOK_URL', `http://host.docker.internal:${env('PORT', '3000')}`).replace(/\/$/, '')}/api/v3/pulse/webhooks`,
+        base_url: `${env('PULSE_WEBHOOK_URL', `http://host.docker.internal:${env('PORT', env('SBMS_HTTP_PORT', '8000'))}`).replace(/\/$/, '')}/api/v3/pulse/webhooks`,
         format: 'json',
         headers: { [SECRET_HEADER]: env('PULSE_WEBHOOK_SECRET') },
         uplink_message: { path: '/uplink' },
@@ -153,6 +153,7 @@ export async function ingestUplink(envelope) {
   const port = Number(uplink.f_port);
   if (port === 31) {
     await routeBleAcknowledgment(row, uplink.frm_payload, receivedAt);
+    await refreshAlarmState(row);
     return;
   }
   if (port === 10) {
@@ -166,10 +167,15 @@ export async function ingestUplink(envelope) {
   if (port === 32) {
     await requireBridge(applicationId, row.device_id);
     check(uplink.frm_payload === 'sQ==', 'Invalid BLE bridge heartbeat');
+    await refreshAlarmState(row);
     return;
   }
   let payload = uplink.decoded_payload;
-  if (port === 30) ({ row, telemetry: payload } = await routeBleSample(row, uplink.frm_payload, receivedAt));
+  if (port === 30) {
+    await refreshAlarmState(row);
+    ({ row, telemetry: payload } = await routeBleSample(row, uplink.frm_payload, receivedAt));
+    await query("UPDATE pulse.alarms SET resolved_at=now(), resolved_by='system', resolved_reason='Device telemetry resumed', updated_at=now() WHERE application_id=$1 AND device_id=$2 AND alarm_type='SYSTEM_OFFLINE' AND resolved_at IS NULL", [applicationId, row.device_id]);
+  }
 
   let profile = row.profile_id ? await profileDetail(row.profile_id).catch(() => null) : null;
   if (!profile) {
@@ -193,6 +199,15 @@ export async function ingestUplink(envelope) {
   });
   for (const alarm of raised) publishAlarm('pulse.alarm.raise', alarm);
   publish('pulse.end_device.telemetry', deviceIds(applicationId, row.device_id), { telemetry, received_at: receivedAt });
+  if (raised.length) {
+    const place = await one(
+      `SELECT b.name AS building, f.name AS floor, z.name AS zone, a.name AS asset FROM pulse.end_devices d
+       LEFT JOIN pulse.buildings b ON b.id=d.building_id LEFT JOIN pulse.floors f ON f.id=d.floor_id
+       LEFT JOIN pulse.zones z ON z.id=d.zone_id LEFT JOIN pulse.assets a ON a.id=d.asset_id WHERE d.id=$1`,
+      [row.id],
+    );
+    void sendAlarmEmail(row, raised, telemetry, place).catch(err => console.error('Failed to send alarm email:', err.message));
+  }
 }
 
 export function uplinkRoutes(add) {

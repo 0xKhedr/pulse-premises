@@ -382,9 +382,9 @@ export default function AlarmSettingsClient() {
       </div>
 
       <div className="card">
-        <h2>Per-Device Alarm Thresholds</h2>
+        <h2>Per-Device Alert Thresholds</h2>
         <p>
-          Alarm rules normally come from a device&apos;s sensor profile, so every device on that
+          Alert rules normally come from a device&apos;s sensor profile, so every device on that
           profile trips at the same value. Override a trip point or mute a rule for one device
           only — anything left blank keeps following the profile.
         </p>
@@ -416,7 +416,6 @@ export default function AlarmSettingsClient() {
                 <button
                   key={d.device_id}
                   type="button"
-                  className="secondary"
                   onClick={() => handleSelectDevice(d.device_id)}
                   style={{
                     display: 'flex',
@@ -425,8 +424,13 @@ export default function AlarmSettingsClient() {
                     gap: 12,
                     textAlign: 'left',
                     width: '100%',
-                    borderColor: isSelected ? 'var(--blue)' : undefined,
-                    boxShadow: isSelected ? '0 0 0 2px rgba(37, 99, 235, 0.2)' : undefined,
+                    padding: '12px 16px',
+                    borderRadius: 10,
+                    whiteSpace: 'normal',
+                    background: isSelected ? 'var(--layer-hover)' : 'var(--gray-10)',
+                    color: 'var(--ink)',
+                    border: isSelected ? '1px solid var(--blue)' : '1px solid var(--line)',
+                    boxShadow: isSelected ? '0 0 0 2px rgba(15, 98, 254, 0.2)' : undefined,
                   }}
                 >
                   <div style={{ minWidth: 0 }}>
@@ -447,7 +451,7 @@ export default function AlarmSettingsClient() {
         )}
 
         {!selectedDeviceId ? (
-          <div className="empty-state">Select a device above to view its alarm rules.</div>
+          <div className="empty-state">Select a device above to view its alert rules.</div>
         ) : loadingRules ? (
           <div className="empty-state">Loading rules…</div>
         ) : rulesError ? (
@@ -511,12 +515,12 @@ export default function AlarmSettingsClient() {
             {!deviceDetail.profile_ids ? (
               <div className="empty-state">
                 {deviceDetail.end_device_ids.device_id} has no sensor profile assigned, so
-                there are no alarm rules to override.
+                there are no alert rules to override.
               </div>
             ) : !deviceDetail.alarm_rules || deviceDetail.alarm_rules.length === 0 ? (
               <div className="empty-state">
                 The assigned profile ({deviceDetail.profile_name || deviceDetail.profile_ids.profile_id})
-                defines no alarm rules yet.
+                defines no alert rules yet.
               </div>
             ) : (
               <div style={{ display: 'grid', gap: 16 }}>

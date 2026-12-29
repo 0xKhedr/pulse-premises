@@ -5,7 +5,7 @@ import { env, integer } from './config.mjs';
 import { insert, one, pick, query, transaction, update } from './db.mjs';
 import { check, notFound, number } from './errors.mjs';
 import { csv } from './exports.mjs';
-import { deriveDevEui, hex } from './identity.mjs';
+import { deriveDevEui, hex, sanitizeLabel } from './identity.mjs';
 import { ID_PATTERN, newId } from './ids.mjs';
 import { registerDevice, setFormatter } from './integrations.mjs';
 import { masked, maskPaths, placementMessage, premisesIndex, resolvePlacement } from './premises.mjs';
@@ -140,7 +140,7 @@ export async function assignProfile(context, row, profile) {
   await audit(context, 'device_profile_changed', 'end_device', row.device_id, { profile_code: profile.profile_code }, row.application_id);
 }
 
-const PATHS = ['placement', 'map_icon', 'profile_ids', 'capabilities', 'role'];
+const PATHS = ['name', 'placement', 'map_icon', 'profile_ids', 'capabilities', 'role'];
 
 async function setPlacement(context, row, placement) {
   if (placement == null) return { placed: false, building_id: null, floor_id: null, zone_id: null, asset_id: null, x: null, y: null };
@@ -215,6 +215,11 @@ export function endDeviceRoutes(add) {
     const message = context.body.end_device || {};
     let row = await ensureDevice(context, applicationId, context.params.device_id);
     const values = {};
+    if (paths.includes('name')) {
+      const label = message.name == null || message.name === '' ? null : sanitizeLabel(message.name);
+      check(message.name == null || message.name === '' || label != null, 'name must be 1-48 characters (letters, numbers, spaces, _ . - / #)');
+      values.name = label;
+    }
     if (paths.includes('placement')) Object.assign(values, await setPlacement(context, row, message.placement));
     if (paths.includes('map_icon')) {
       check(message.map_icon == null || ICONS.includes(message.map_icon), 'Invalid map icon');

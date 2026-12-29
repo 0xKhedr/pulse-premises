@@ -6,6 +6,7 @@ import { pulse, requestJson } from '@/lib/api-client';
 import { useSite } from '@/components/layout/site-context';
 import { usePulseEvents } from '@/lib/use-events';
 import { ConnectionBanner, EmptyState, ErrorState, LoadingState } from '@/components/ui/pulse-inventory';
+import AlarmEmailClient from './alarm-email-client';
 import AlarmSettingsClient from './alarm-settings-client';
 
 type AlarmRecord = {
@@ -46,13 +47,15 @@ export default function AdminAlarmsClient() {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
-  const tab = params.get('tab') === 'settings' ? 'settings' : 'history';
+  const tabParam = params.get('tab');
+  const tab: 'history' | 'settings' | 'email' =
+    tabParam === 'settings' ? 'settings' : tabParam === 'email' ? 'email' : 'history';
 
   const setTab = useCallback(
-    (next: 'history' | 'settings') => {
+    (next: 'history' | 'settings' | 'email') => {
       const query = new URLSearchParams(params.toString());
-      if (next === 'settings') query.set('tab', 'settings');
-      else query.delete('tab');
+      if (next === 'history') query.delete('tab');
+      else query.set('tab', next);
       const qs = query.toString();
       router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
     },
@@ -83,7 +86,7 @@ export default function AdminAlarmsClient() {
       const data = await requestJson<{ alarms?: AlarmRecord[] }>(url);
       setAlarms(Array.isArray(data.alarms) ? data.alarms : []);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load alarms.');
+      setError(err instanceof Error ? err.message : 'Failed to load alerts.');
     } finally {
       setLoading(false);
     }
@@ -148,9 +151,10 @@ export default function AdminAlarmsClient() {
     if (!siteId) return '#';
     const params = new URLSearchParams({ format: 'csv', limit: String(Math.max(limit, 5000)) });
     if (statusFilter) params.set('status', statusFilter);
+    if (severityFilter) params.set('severity', severityFilter);
     if (search.trim()) params.set('search', search.trim());
     return `${pulse('applications', siteId, 'alarms')}?${params.toString()}`;
-  }, [siteId, statusFilter, search, limit]);
+  }, [siteId, statusFilter, severityFilter, search, limit]);
 
   async function handleAcknowledge(id: string) {
     if (!siteId) return;
@@ -158,12 +162,12 @@ export default function AdminAlarmsClient() {
     setFeedback(null);
     try {
       await requestJson(pulse('applications', siteId, 'alarms', id, 'acknowledge'), { method: 'POST', json: {} });
-      setFeedback({ tone: 'good', text: 'Alarm acknowledged.' });
+      setFeedback({ tone: 'good', text: 'Alert acknowledged.' });
       await loadAlarms(statusFilter);
     } catch (err) {
       setFeedback({
         tone: 'bad',
-        text: err instanceof Error ? err.message : 'Failed to acknowledge alarm.',
+        text: err instanceof Error ? err.message : 'Failed to acknowledge alert.',
       });
     } finally {
       setBusyId(null);
@@ -176,12 +180,32 @@ export default function AdminAlarmsClient() {
     setFeedback(null);
     try {
       await requestJson(pulse('applications', siteId, 'alarms', id, 'resolve'), { method: 'POST', json: {} });
-      setFeedback({ tone: 'good', text: 'Alarm resolved.' });
+      setFeedback({ tone: 'good', text: 'Alert resolved.' });
       await loadAlarms(statusFilter);
     } catch (err) {
       setFeedback({
         tone: 'bad',
-        text: err instanceof Error ? err.message : 'Failed to resolve alarm.',
+        text: err instanceof Error ? err.message : 'Failed to resolve alert.',
+      });
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleMailAlarm(id: string) {
+    if (!siteId) return;
+    setBusyId(id);
+    setFeedback(null);
+    try {
+      const result = await requestJson<{ sent_to: string[]; subject: string }>(
+        pulse('applications', siteId, 'alarms', id, 'mail'),
+        { method: 'POST', json: {} },
+      );
+      setFeedback({ tone: 'good', text: `Alert emailed to ${result.sent_to.join(', ')}.` });
+    } catch (err) {
+      setFeedback({
+        tone: 'bad',
+        text: err instanceof Error ? err.message : 'Failed to email alert.',
       });
     } finally {
       setBusyId(null);
@@ -198,15 +222,15 @@ export default function AdminAlarmsClient() {
   return (
     <>
       <section className="header">
-        <p className="eyebrow">Operations &amp; alerts</p>
-        <h1>Alarms</h1>
+        <p className="eyebrow">Operations &amp; monitoring</p>
+        <h1>Alerts</h1>
         <p>
-          View active, acknowledged, and resolved alarms, and manage per-device threshold overrides
-          and notification settings.
+          View active, acknowledged, and resolved alerts, configure per-device threshold overrides,
+          and manage email notifications.
         </p>
       </section>
 
-      <div className="tab-bar" role="tablist" aria-label="Alarm sections">
+      <div className="tab-bar" role="tablist" aria-label="Alert sections">
         <button
           type="button"
           className="tab-btn"
@@ -225,11 +249,24 @@ export default function AdminAlarmsClient() {
         >
           Settings
         </button>
+        <button
+          type="button"
+          className="tab-btn"
+          role="tab"
+          aria-selected={tab === 'email'}
+          onClick={() => setTab('email')}
+        >
+          Email alerts
+        </button>
       </div>
 
       {tab === 'settings' ? (
         <div role="tabpanel" aria-label="Settings">
           <AlarmSettingsClient />
+        </div>
+      ) : tab === 'email' ? (
+        <div role="tabpanel" aria-label="Email alerts">
+          <AlarmEmailClient />
         </div>
       ) : (
         <div role="tabpanel" aria-label="History">
@@ -274,7 +311,7 @@ export default function AdminAlarmsClient() {
             id="statusFilter"
             value={statusFilter}
             onChange={e => setStatusFilter(e.target.value)}
-            aria-label="Filter alarms by status"
+            aria-label="Filter alerts by status"
           >
             <option value="">All</option>
             <option value="active">Active</option>
@@ -288,7 +325,7 @@ export default function AdminAlarmsClient() {
           <select
             value={severityFilter}
             onChange={e => setSeverityFilter(e.target.value)}
-            aria-label="Filter alarms by severity"
+            aria-label="Filter alerts by severity"
           >
             <option value="">All</option>
             {severities.map(sev => (
@@ -314,7 +351,7 @@ export default function AdminAlarmsClient() {
           <select
             value={String(limit)}
             onChange={e => setLimit(Number(e.target.value))}
-            aria-label="Maximum alarms to display"
+            aria-label="Maximum alerts to display"
           >
             <option value="50">50</option>
             <option value="100">100</option>
@@ -349,21 +386,21 @@ export default function AdminAlarmsClient() {
       <div className="pi-inventory">
         <div className="pi-inventory-header">
           <div>
-            <h2>Alarms</h2>
+            <h2>Alerts</h2>
             <p>
-              Showing {filteredAlarms.length} of {alarms.length} loaded alarm(s)
+              Showing {filteredAlarms.length} of {alarms.length} loaded alert(s)
             </p>
           </div>
         </div>
 
         {loading && !alarms.length ? (
           <div style={{ padding: 16 }}>
-            <LoadingState label="Loading alarms" lines={4} />
+            <LoadingState label="Loading alerts" lines={4} />
           </div>
         ) : error ? (
           <div style={{ padding: 16 }}>
             <ErrorState
-              title="Couldn't load alarms"
+              title="Couldn't load alerts"
               description={`${error} Nothing was changed.`}
               onRetry={() => void loadAlarms(statusFilter)}
             />
@@ -372,8 +409,8 @@ export default function AdminAlarmsClient() {
           <div style={{ padding: 16 }}>
             <EmptyState
               icon="bell"
-              title="No alarms found for this filter"
-              description="Active, acknowledged and resolved alarms from devices in this site will appear here."
+              title="No alerts found for this filter"
+              description="Active, acknowledged and resolved alerts from devices in this site will appear here."
               action={
                 (statusFilter || severityFilter || search) ? (
                   <button type="button" className="secondary small" onClick={handleReset}>
@@ -389,7 +426,7 @@ export default function AdminAlarmsClient() {
               <thead>
                 <tr>
                   <th>Status</th>
-                  <th>Alarm</th>
+                  <th>Alert</th>
                   <th>Location</th>
                   <th>Device</th>
                   <th>Time</th>
@@ -417,7 +454,7 @@ export default function AdminAlarmsClient() {
                         </div>
                       </td>
                       <td>
-                        <strong>{alarm.alarm_message || 'Alarm triggered'}</strong>
+                        <strong>{alarm.alarm_message || 'Alert triggered'}</strong>
                         <div className="muted">
                           {alarm.alarm_type || ''}
                           {alarm.rule_code ? ` · ${alarm.rule_code}` : ''}
@@ -455,20 +492,18 @@ export default function AdminAlarmsClient() {
                         <TelemetryChips telemetry={alarm.telemetry} />
                       </td>
                       <td>
-                        {isResolved ? (
-                          <span className="status-pill">No actions needed</span>
-                        ) : (
-                          <div style={{ display: 'grid', gap: 8 }}>
-                            {!isAck && (
-                              <button
-                                type="button"
-                                className="warning"
-                                disabled={isBusy}
-                                onClick={() => void handleAcknowledge(alarm.id)}
-                              >
-                                {isBusy ? 'Saving…' : 'Acknowledge'}
-                              </button>
-                            )}
+                        <div style={{ display: 'grid', gap: 8 }}>
+                          {!isResolved && !isAck && (
+                            <button
+                              type="button"
+                              className="warning"
+                              disabled={isBusy}
+                              onClick={() => void handleAcknowledge(alarm.id)}
+                            >
+                              {isBusy ? 'Saving…' : 'Acknowledge'}
+                            </button>
+                          )}
+                          {!isResolved && (
                             <button
                               type="button"
                               className="success"
@@ -477,8 +512,16 @@ export default function AdminAlarmsClient() {
                             >
                               {isBusy ? 'Saving…' : 'Resolve'}
                             </button>
-                          </div>
-                        )}
+                          )}
+                          <button
+                            type="button"
+                            className="secondary"
+                            disabled={isBusy}
+                            onClick={() => void handleMailAlarm(alarm.id)}
+                          >
+                            {isBusy ? 'Sending…' : 'Mail alert'}
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );

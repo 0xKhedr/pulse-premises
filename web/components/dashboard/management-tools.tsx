@@ -30,7 +30,7 @@ export function ManagementTools() {
       ? ([
           [pulse('applications', siteId, 'premises.csv'), 'Premises structure'],
           [pulse('applications', siteId, 'devices.csv'), 'Device inventory'],
-          [`${pulse('applications', siteId, 'alarms')}?format=csv&limit=5000`, 'Alarm history'],
+          [`${pulse('applications', siteId, 'alarms')}?format=csv&limit=5000`, 'Alert history'],
         ] as Array<[string, string]>)
       : []),
     [`${pulse('audit_events')}?format=csv&limit=5000`, 'Audit log'],

@@ -32,7 +32,9 @@ type ProfileRule = {
   field_key?: string;
   operator?: string;
   threshold_value?: number | null;
+  threshold_value_2?: number | null;
   expected_boolean?: boolean | null;
+  expected_text?: string | null;
 };
 type ProfileRecord = {
   ids: { profile_id: string };
@@ -150,7 +152,7 @@ export default function SensorProfileEditorClient({
       <section className="header">
         <p className="eyebrow">Sensor profile editor</p>
         <h1>{initialAdvanced ? 'Advanced profile editor' : 'Sensor profile editor'}</h1>
-        <p>Inspect and edit telemetry fields, alarm rules, and full JSON profile definitions.</p>
+        <p>Inspect and edit telemetry fields, alert rules, and full JSON profile definitions.</p>
       </section>
 
       <div className="toolbar">
@@ -254,6 +256,7 @@ export default function SensorProfileEditorClient({
                 <option value="draft">draft</option>
                 <option value="active">active</option>
                 <option value="deprecated">deprecated</option>
+                <option value="archived">archived</option>
               </select>
             </label>
           </div>
@@ -294,17 +297,23 @@ export default function SensorProfileEditorClient({
               </tbody>
             </table>
           </div>
-          <h2 style={{ marginTop: 24 }}>Alarm rules</h2>
+          <h2 style={{ marginTop: 24 }}>Alert rules</h2>
           <div id="ruleList">
             {(record.rules || []).length ? (
-              record.rules!.map((r, idx) => (
-                <p key={r.rule_code || idx}>
-                  <span className="pill">{r.severity}</span> {r.rule_name || r.rule_code} · {r.field_key} {r.operator}{' '}
-                  {String(r.threshold_value ?? r.expected_boolean ?? '')}
-                </p>
-              ))
+              record.rules!.map((r, idx) => {
+                const target =
+                  r.threshold_value != null && r.threshold_value_2 != null
+                    ? `${r.threshold_value} .. ${r.threshold_value_2}`
+                    : String(r.threshold_value ?? r.expected_boolean ?? r.expected_text ?? '');
+                return (
+                  <p key={r.rule_code || idx}>
+                    <span className="pill">{r.severity}</span> {r.rule_name || r.rule_code} · {r.field_key} {r.operator}{' '}
+                    {target}
+                  </p>
+                );
+              })
             ) : (
-              <p>No alarm rules configured.</p>
+              <p>No alert rules configured.</p>
             )}
           </div>
         </div>

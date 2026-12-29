@@ -117,6 +117,8 @@ def generate(source: Path, output: Path, application_id: str, uploads: Path):
         sql.write('\\.\n')
 
         def copy(table, data):
+            if table not in definitions:
+                return
             fields = definitions[table]
             data = iter(data)
             try:

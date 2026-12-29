@@ -197,7 +197,7 @@ export default function DeviceClient({ deviceId, siteId }: { deviceId: string; s
           {tab === 'overview' && device && (
             <div className="pane-padded" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
               {device.alarm_active && (
-                <ConnectionBanner tone="warn" title="Active alarm.">
+                <ConnectionBanner tone="warn" title="Active alert.">
                   {device.alarm_message || 'Device reported a condition outside its configured limits.'}
                 </ConnectionBanner>
               )}
@@ -239,7 +239,7 @@ export default function DeviceClient({ deviceId, siteId }: { deviceId: string; s
                 {asset && (
                   <Link href={assetHref(siteId, asset.id)}>Asset · {asset.name}</Link>
                 )}
-                {zone && <span>Region · {zone.name}</span>}
+                {zone && <span>Zone · {zone.name}</span>}
                 {device.profile_name && (
                   <Link href="/sensor-profile-manager">Profile · {device.profile_name}</Link>
                 )}
@@ -291,7 +291,7 @@ export default function DeviceClient({ deviceId, siteId }: { deviceId: string; s
 
           {tab === 'controls' && (
             <div className="pane-padded" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-              <DeviceDownlinkPanel selectedDeviceId={deviceId} embedded />
+              <DeviceDownlinkPanel selectedDeviceId={deviceId} transport={device?.transport} embedded />
               {deviceCommands.length > 0 && (
                 <CommandLogTable commands={deviceCommands} scopeLabel={device?.label || deviceId} />
               )}
@@ -300,7 +300,7 @@ export default function DeviceClient({ deviceId, siteId }: { deviceId: string; s
 
           {tab === 'configuration' && (
             <div className="pane-padded">
-              <DeviceConfigurationClient deviceId={deviceId} label={device?.label} />
+              <DeviceConfigurationClient deviceId={deviceId} label={device?.label} transport={device?.transport} />
             </div>
           )}
 

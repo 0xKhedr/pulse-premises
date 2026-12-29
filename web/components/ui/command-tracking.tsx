@@ -10,6 +10,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import Link from 'next/link';
+import { ToastNotification } from '@carbon/react';
 import { Icon, type IconName } from '@/components/layout/icons';
 import { formatAbsoluteTime, type CommandLifecycleState, type SignalTone } from './pulse-inventory';
 
@@ -98,9 +99,6 @@ export function CommandTrackingProvider({ children }: { children: ReactNode }) {
 
   const pushToast = useCallback((toast: CommandToast) => {
     setToasts(prev => [...prev.slice(-3), toast]);
-    window.setTimeout(() => {
-      setToasts(prev => prev.filter(item => item.id !== toast.id));
-    }, 9000);
   }, []);
 
   const recordCommand = useCallback(
@@ -177,35 +175,39 @@ export function CommandTrackingProvider({ children }: { children: ReactNode }) {
       {toasts.length > 0 && (
         <div className="pi-toast-stack" aria-live="polite" aria-label="Command notifications">
           {toasts.map(toast => {
-            const icon: IconName =
+            const kind =
               toast.tone === 'ok'
-                ? 'checkFilled'
+                ? 'success'
                 : toast.tone === 'warn'
                   ? 'warning'
                   : toast.tone === 'err'
                     ? 'error'
-                    : 'infoFilled';
+                    : 'info';
             return (
-              <article key={toast.id} className={`pi-toast ${toast.tone}`}>
-                <Icon name={icon} size={20} className={`pi-tone-${toast.tone}`} />
-                <div className="pi-toast-body">
-                  <strong>{toast.title}</strong>
-                  <p>{toast.detail}</p>
-                  {toast.href && (
-                    <Link href={toast.href} onClick={() => setToasts(prev => prev.filter(item => item.id !== toast.id))}>
+              <ToastNotification
+                key={toast.id}
+                kind={kind}
+                lowContrast
+                timeout={9000}
+                title={toast.title}
+                subtitle={toast.detail}
+                aria-label="Dismiss command notification"
+                onClose={() => {
+                  setToasts(prev => prev.filter(item => item.id !== toast.id));
+                  return false;
+                }}
+              >
+                {toast.href && (
+                  <div className="carbon-toast-action">
+                    <Link
+                      href={toast.href}
+                      onClick={() => setToasts(prev => prev.filter(item => item.id !== toast.id))}
+                    >
                       View command
                     </Link>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  className="icon-button"
-                  aria-label="Dismiss command notification"
-                  onClick={() => setToasts(prev => prev.filter(item => item.id !== toast.id))}
-                >
-                  <Icon name="close" size={16} />
-                </button>
-              </article>
+                  </div>
+                )}
+              </ToastNotification>
             );
           })}
         </div>

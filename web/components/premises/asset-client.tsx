@@ -69,7 +69,7 @@ export default function AssetClient({ siteId, assetId }: { siteId: string; asset
                       {STATUS_LABELS[state]} · {age(device.last_seen_at)}
                     </span>
                   </div>
-                  {device.alarm_active ? <div className="pane-note bad">{device.alarm_message || 'Alarm active'}</div> : null}
+                  {device.alarm_active ? <div className="pane-note bad">{device.alarm_message || 'Alert active'}</div> : null}
                   <Readings device={device} compact />
                 </section>
               );

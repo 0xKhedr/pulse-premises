@@ -105,7 +105,7 @@ function childrenOf(premises: Premises, node: TreeNode): TreeNode[] {
     case 'floor':
       return [
         ...zones(z => z.floor_id === id),
-        ...assets(a => a.floor_id === id),
+        ...assets(a => a.floor_id === id && !a.zone_id),
         ...devices(d => d.floor_id === id && !d.zone_id && !d.asset_id),
         ...gateways(g => g.floor_id === id),
       ];

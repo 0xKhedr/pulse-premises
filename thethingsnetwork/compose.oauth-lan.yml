@@ -1,0 +1,23 @@
+# Merge with the Pi's existing website Compose file under the same project.
+# The companion has no published ports or Docker socket. It uses host networking
+# to enumerate LAN interfaces and access the loopback-only PostgreSQL listener.
+services:
+  sbms-app:
+    environment:
+      PULSE_DYNAMIC_OAUTH: "true"
+  pulse-oauth-lan:
+    image: smart-building-sbms-app:${PULSE_DEPLOY_TAG:?Set PULSE_DEPLOY_TAG to the updated website image tag}
+    command: ["node", "server/sync-oauth-lan.mjs"]
+    network_mode: host
+    restart: unless-stopped
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      PGHOST: 127.0.0.1
+      PGPORT: "${TTS_POSTGRES_PORT:-5432}"
+      PGDATABASE: ttn_lorawan
+      PGUSER: ttn
+      PGPASSWORD: "${TTS_POSTGRES_PASSWORD:?Missing TTS database password}"
+      PULSE_MDNS_NAME: "${PULSE_MDNS_NAME:-raspberrypi-210.local}"

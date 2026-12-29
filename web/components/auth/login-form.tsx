@@ -21,7 +21,7 @@ export default function LoginForm({ next, error }: { next?: string; error?: stri
         <p>
           {preview
             ? 'Explore sample buildings, devices and readings in an isolated preview. No account or real radio network is needed.'
-            : 'Use your account on The Things Stack to manage sites, buildings, devices, gateways and alarms.'}
+            : 'Use your account on The Things Stack to manage sites, buildings, devices, gateways and alerts.'}
         </p>
         {error && (
           <div className="error" role="alert">

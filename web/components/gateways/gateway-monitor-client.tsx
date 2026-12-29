@@ -153,9 +153,9 @@ export default function GatewayMonitorClient() {
         const allowed = new Set((placedResp.gateways ?? []).map(g => g.ids.gateway_id));
         list = list.filter(g => allowed.has(g.ids.gateway_id));
       }
-      let stats: Record<string, TtsConnectionStats> = {};
+      let stats: Record<string, TtsConnectionStats> | null = {};
       if (list.length) {
-        const statsResp = await requestJson<{ entries?: Record<string, TtsConnectionStats> }>(tts('gs', 'gateways', 'connection', 'stats'), {
+        stats = await requestJson<{ entries?: Record<string, TtsConnectionStats> }>(tts('gs', 'gateways', 'connection', 'stats'), {
           method: 'POST',
           json: {
             gateway_ids: list.map(g => ({ gateway_id: g.ids.gateway_id })),
@@ -163,18 +163,21 @@ export default function GatewayMonitorClient() {
               paths: ['connected_at', 'disconnected_at', 'protocol', 'last_status_received_at', 'last_uplink_received_at', 'last_downlink_received_at', 'uplink_count', 'downlink_count', 'last_status'],
             },
           },
-        }).catch(() => ({ entries: {} }));
-        stats = statsResp.entries ?? {};
+        }).then(resp => resp.entries ?? {}).catch(() => null);
       }
       setGateways(
         list.map(gw => {
           const id = gw.ids.gateway_id;
-          const s = stats[id];
-          const online = Boolean(s?.connected_at && !s?.disconnected_at);
+          const s = stats?.[id];
+          const connectionStatus = !s
+            ? 'unknown'
+            : s.connected_at && (!s.disconnected_at || Date.parse(s.connected_at) > Date.parse(s.disconnected_at))
+              ? 'online'
+              : 'offline';
           return {
             gateway_id: id,
             name: gw.name || id,
-            connection_status: online ? 'online' : 'offline',
+            connection_status: connectionStatus,
             protocol: s?.protocol ?? null,
             ip: s?.last_status?.ip?.[0] ?? null,
             uplink_count: s?.uplink_count != null ? Number(s.uplink_count) : 0,

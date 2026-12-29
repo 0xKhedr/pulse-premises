@@ -35,6 +35,8 @@ import type { Building, Coordinate, Floor, MapView, Polygon, PremisesDevice, Pre
 
 export type SiteViewState = { latitude: number; longitude: number; zoom: number };
 
+export type MapFocusFilter = 'all' | 'alert' | 'offline' | 'stale' | null;
+
 export type MapLayersState = {
   blueprint: boolean;
   regions: boolean;
@@ -64,6 +66,8 @@ export type PremisesMapProps = {
   onSiteViewChange?: (state: SiteViewState) => void;
   /** Independent Carbon 1g layer toggles. */
   layers?: Partial<MapLayersState>;
+  /** When set, highlights matching exception nodes and dims healthy ones. */
+  focusFilter?: MapFocusFilter;
 };
 
 const STATE_COLORS: Record<string, string> = {
@@ -124,32 +128,70 @@ function makeStyleFor(isDark: boolean) {
     }
 
     if (kind === 'gateway') {
+      const dimmed = !!feature.get('dimmed') && !selected;
+      const focused = !!feature.get('focused');
       return new Style({
         image: new RegularShape({
           points: 4,
-          radius: selected ? 10 : 8,
+          radius: selected ? 10 : dimmed ? 7 : 8,
           angle: Math.PI / 4,
-          fill: new Fill({ color: feature.get('online') ? (isDark ? '#e0e0e0' : '#262626') : '#8d8d8d' }),
-          stroke: new Stroke({ color: selected ? interactive : pinBorder, width: 2 }),
+          fill: new Fill({
+            color: dimmed
+              ? isDark
+                ? 'rgba(141,141,141,0.24)'
+                : 'rgba(141,141,141,0.28)'
+              : feature.get('online')
+                ? isDark
+                  ? '#e0e0e0'
+                  : '#262626'
+                : '#8d8d8d',
+          }),
+          stroke: new Stroke({
+            color: selected
+              ? interactive
+              : dimmed
+                ? isDark
+                  ? 'rgba(22,22,22,0.35)'
+                  : 'rgba(255,255,255,0.45)'
+                : pinBorder,
+            width: 2,
+          }),
         }),
-        text: selected || !feature.get('online') ? makeLabel(name, -18) : undefined,
-        zIndex: selected ? 12 : 4,
+        text: dimmed ? undefined : selected || focused || !feature.get('online') ? makeLabel(name, -18) : undefined,
+        zIndex: selected ? 12 : dimmed ? 1 : focused ? 8 : 4,
       });
     }
 
     const state = String(feature.get('state') ?? 'never_connected');
-    const showLabel = selected || state === 'alert' || state === 'offline';
+    const dimmed = !!feature.get('dimmed') && !selected;
+    const focused = !!feature.get('focused');
+    const showLabel = !dimmed && (selected || focused || state === 'alert' || state === 'offline');
     const dot = new Style({
       image: new CircleStyle({
-        radius: selected ? 9 : 7,
-        fill: new Fill({ color: STATE_COLORS[state] ?? '#8d8d8d' }),
-        stroke: new Stroke({ color: selected ? interactive : pinBorder, width: selected ? 3 : 2 }),
+        radius: selected ? 9 : dimmed ? 6 : focused ? 8 : 7,
+        fill: new Fill({
+          color: dimmed
+            ? isDark
+              ? 'rgba(141,141,141,0.24)'
+              : 'rgba(141,141,141,0.28)'
+            : (STATE_COLORS[state] ?? '#8d8d8d'),
+        }),
+        stroke: new Stroke({
+          color: selected
+            ? interactive
+            : dimmed
+              ? isDark
+                ? 'rgba(22,22,22,0.35)'
+                : 'rgba(255,255,255,0.45)'
+              : pinBorder,
+          width: selected ? 3 : 2,
+        }),
       }),
       text: showLabel ? makeLabel(name, -18) : undefined,
-      zIndex: selected ? 14 : state === 'alert' || state === 'offline' ? 6 : 2,
+      zIndex: selected ? 14 : dimmed ? 1 : focused ? 10 : state === 'alert' || state === 'offline' ? 6 : 2,
     });
 
-    if (feature.get('tracker')) {
+    if (feature.get('tracker') && !dimmed) {
       const bridges = Number(feature.get('bridges') ?? 0);
       const haloRadius = bridges >= 4 ? 12 : bridges === 3 ? 16 : bridges === 2 ? 23 : 32;
       const halo = new Style({
@@ -353,7 +395,7 @@ export default function PremisesMap(props: PremisesMapProps) {
   }, [showBlueprint, showRegions, showDevices, showCoverage]);
 
   // Keep features in step with the data.
-  const { buildings = [], zones, devices, gateways, selection } = props;
+  const { buildings = [], zones, devices, gateways, selection, focusFilter = null } = props;
   useEffect(() => {
     const { toMap } = convert.current;
     const isSelected = (kind: string, id: string) => selection?.kind === kind && selection.id === id;
@@ -380,14 +422,32 @@ export default function PremisesMap(props: PremisesMapProps) {
     const placedGateways = gateways.filter(g => g.x != null && g.y != null && g.id != null);
     const placedDevices = devices.filter(d => d.x != null && d.y != null);
     points.current.addFeatures([
-      ...placedGateways.map(g => point('gateway', g.id!, g.name || g.gateway_id, g.x!, g.y!, { online: g.status === 'online' })),
-      ...placedDevices.map(d =>
-        point('device', d.device_id, d.label || d.device_id, d.x!, d.y!, {
-          state: resolveDeviceState(d),
+      ...placedGateways.map(g => {
+        const online = g.status === 'online';
+        const matchesFocus = !focusFilter
+          ? false
+          : (focusFilter === 'all' || focusFilter === 'offline') && !online;
+        return point('gateway', g.id!, g.name || g.gateway_id, g.x!, g.y!, {
+          online,
+          focused: !!focusFilter && matchesFocus,
+          dimmed: !!focusFilter && !matchesFocus,
+        });
+      }),
+      ...placedDevices.map(d => {
+        const state = resolveDeviceState(d);
+        const matchesFocus = !focusFilter
+          ? false
+          : focusFilter === 'all'
+            ? state === 'alert' || state === 'offline' || state === 'stale'
+            : state === focusFilter;
+        return point('device', d.device_id, d.label || d.device_id, d.x!, d.y!, {
+          state,
           tracker: d.role === 'ble_tracker',
           bridges: d.tracking?.bridge_count ?? 0,
-        }),
-      ),
+          focused: !!focusFilter && matchesFocus,
+          dimmed: !!focusFilter && !matchesFocus,
+        });
+      }),
     ]);
 
     // Build coverage links: BLE tracker -> placed bridges, and placed devices -> nearest placed gateway.
@@ -435,7 +495,7 @@ export default function PremisesMap(props: PremisesMapProps) {
         framed.current = true;
       }
     }
-  }, [view.kind, site.latitude, site.longitude, buildings, zones, devices, gateways, selection]);
+  }, [view.kind, site.latitude, site.longitude, buildings, zones, devices, gateways, selection, focusFilter]);
 
   // Dragging devices and gateways.
   const editable = !!props.editable;

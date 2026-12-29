@@ -172,7 +172,10 @@ export function profileRoutes(add) {
   add('GET', '/profiles', async context => ({ profiles: await profileSummaries(context.query.get('active') === 'true') }));
   add('GET', '/profiles/{profile_id}', async context => masked(profileMessage(await profileDetail(context.params.profile_id)), context.query));
   add('POST', '/profiles/validate', async context => {
-    const result = await validateProfile(context.body.profile || {});
+    const profile = context.body.profile || {};
+    const profileId = profile.ids?.profile_id;
+    const existing = profileId ? await one('SELECT id FROM pulse.profiles WHERE profile_id=$1', [String(profileId)]) : null;
+    const result = await validateProfile(profile, existing?.id ?? null);
     return pick(result, ['valid', 'errors', 'schema_checksum']);
   });
   add('POST', '/profiles', async context => {
@@ -204,8 +207,9 @@ export function profileRoutes(add) {
     const name = String(message.profile_name || '').trim();
     check(name, 'profile.profile_name is required');
     const base = String(message.profile_code || name.replace(/[^a-z0-9]+/gi, '_')).toUpperCase().replace(/^_+|_+$/g, '');
-    let code = codePattern.test(base) ? base : `CUSTOM_${base}`;
-    for (let index = 2; await one('SELECT 1 FROM pulse.profiles WHERE profile_code=$1 OR profile_id=$2', [code, slug(code)]); index++) code = `${base}_${index}`;
+    const prefix = codePattern.test(base) ? base : `CUSTOM_${base}`;
+    let code = prefix;
+    for (let index = 2; await one('SELECT 1 FROM pulse.profiles WHERE profile_code=$1 OR profile_id=$2', [code, slug(code)]); index++) code = `${prefix}_${index}`;
     const clone = { ...profileMessage(source), profile_name: name, profile_code: code, profile_version: 1, status: message.status || 'draft' };
     return profileMessage(await saveProfile(context, clone));
   });

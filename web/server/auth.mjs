@@ -1,5 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { env, flag, pulseUrl, ttsPublicUrl, ttsUrl } from './config.mjs';
+import { env, flag, ttsUrl } from './config.mjs';
+import { browserOrigins } from './oauth-origins.mjs';
 import { insert, one, query, ready, transaction, update } from './db.mjs';
 import { ApiError } from './errors.mjs';
 import { tts } from './tts.mjs';
@@ -14,7 +15,7 @@ const STATE_COOKIE = flag('PREVIEW_MODE') ? 'pulse_preview_oauth_state' : 'pulse
 const CLIENT_ID = 'pulse';
 const SESSION_DAYS = 30;
 const hash = value => createHash('sha256').update(value).digest('hex');
-const redirectUri = () => `${pulseUrl()}/oauth/callback`;
+const unknownHost = () => new Response('This address is not registered for Pulse sign-in. Check the device address or retry in 15 seconds.', { status: 421, headers: { 'cache-control': 'no-store' } });
 
 function cookie(name, value, maxAge) {
   return `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${flag('COOKIE_SECURE') ? '; Secure' : ''}`;
@@ -44,23 +45,27 @@ async function tokenRequest(parameters) {
 }
 
 /** GET /oauth/login: sends the browser to TTS to sign in. */
-export function startLogin(request) {
+export async function startLogin(request) {
+  const origins = await browserOrigins(request);
+  if (!origins) return unknownHost();
   const state = randomBytes(24).toString('base64url');
   const next = safeNext(new URL(request.url).searchParams.get('next'));
-  const authorize = new URL(`${ttsPublicUrl()}/oauth/authorize`);
-  authorize.search = new URLSearchParams({ client_id: CLIENT_ID, response_type: 'code', redirect_uri: redirectUri(), state }).toString();
+  const authorize = new URL(`${origins.tts}/oauth/authorize`);
+  authorize.search = new URLSearchParams({ client_id: CLIENT_ID, response_type: 'code', redirect_uri: origins.pulse + '/oauth/callback', state }).toString();
   return new Response(null, { status: 302, headers: [['location', authorize.toString()], ['set-cookie', cookie(STATE_COOKIE, `${state}.${Buffer.from(next).toString('base64url')}`, 600)], ['cache-control', 'no-store']] });
 }
 
 /** GET /oauth/callback: exchanges the code for tokens and opens a session. */
 export async function finishLogin(request) {
+  const origins = await browserOrigins(request);
+  if (!origins) return unknownHost();
   const url = new URL(request.url);
   const [state, encodedNext] = readCookie(request.headers.get('cookie'), STATE_COOKIE).split('.');
   const given = url.searchParams.get('state') || '';
   if (url.searchParams.get('error') || !state || given.length !== state.length || !timingSafeEqual(Buffer.from(given), Buffer.from(state))) {
     return new Response(null, { status: 302, headers: { location: `/login?error=${encodeURIComponent(url.searchParams.get('error_description') || 'Sign-in was cancelled or expired. Try again.')}` } });
   }
-  const tokens = await tokenRequest({ grant_type: 'authorization_code', code: url.searchParams.get('code') || '', redirect_uri: redirectUri() });
+  const tokens = await tokenRequest({ grant_type: 'authorization_code', code: url.searchParams.get('code') || '', redirect_uri: origins.pulse + '/oauth/callback' });
   const info = await tts(tokens, 'GET', '/api/v3/auth_info');
   const userId = info.oauth_access_token?.user_ids?.user_id;
   if (!userId) throw new ApiError('permission_denied', 'user_required', 'Sign in with a TTS user account');
@@ -111,12 +116,14 @@ async function fresh(row) {
 
 /** GET /oauth/logout: ends the Pulse session and the TTS sign-in. */
 export async function logout(request) {
+  const origins = await browserOrigins(request);
+  if (!origins) return unknownHost();
   const [id] = readCookie(request.headers.get('cookie'), SESSION_COOKIE).split('.');
   const row = id && /^[0-9a-f-]{36}$/.test(id) ? await one('DELETE FROM pulse.user_sessions WHERE id=$1 RETURNING access_token', [id]) : null;
-  const target = new URL(`${ttsPublicUrl()}/oauth/logout`);
+  const target = new URL(`${origins.tts}/oauth/logout`);
   // TTS access tokens read "<prefix>.<token id>.<secret>".
   const tokenId = row?.access_token?.split('.')[1];
-  target.search = new URLSearchParams({ ...(tokenId ? { access_token_id: tokenId } : {}), post_logout_redirect_uri: pulseUrl() }).toString();
+  target.search = new URLSearchParams({ ...(tokenId ? { access_token_id: tokenId } : {}), post_logout_redirect_uri: origins.pulse }).toString();
   return new Response(null, { status: 302, headers: { location: target.toString(), 'set-cookie': cookie(SESSION_COOKIE, '', 0), 'cache-control': 'no-store' } });
 }
 

@@ -19,6 +19,7 @@ type Command = {
   interval_seconds?: number;
   message?: string;
   bridge_device_id: string;
+  queued_at?: string | null;
   applied_at?: string | null;
   error?: string | null;
 };
@@ -26,11 +27,11 @@ type Command = {
 type Status = { bridge_device_id?: string; command: Command | null };
 
 function mapBleStatus(cmd: Command): CommandLifecycleState {
-  if (cmd.error) return 'failed';
   const raw = (cmd.status || '').toLowerCase();
   if (raw === 'applied' || raw === 'confirmed') return 'confirmed';
+  if (raw === 'queue_unknown') return 'outcome_unknown';
+  if (raw === 'queue_failed' || raw === 'failed' || raw === 'error' || cmd.error) return 'failed';
   if (raw === 'sent' || raw === 'transmitted') return 'transmitted';
-  if (raw === 'failed' || raw === 'error') return 'failed';
   if (raw === 'cancelled') return 'cancelled';
   return 'queued';
 }
@@ -113,7 +114,7 @@ export default function BleDownlinkPanel({
         status: nextCmd ? mapBleStatus(nextCmd) : 'queued',
         detail: `Queued via ${result.bridge_device_id || nextCmd?.bridge_device_id || 'BLE bridge'} · waiting for wake window`,
         gatewayOrBridge: result.bridge_device_id || nextCmd?.bridge_device_id || null,
-        queuedAt: new Date().toISOString(),
+        queuedAt: nextCmd?.queued_at || new Date().toISOString(),
         resolvedAt: nextCmd?.applied_at || null,
         error: nextCmd?.error || null,
       });
@@ -161,9 +162,9 @@ export default function BleDownlinkPanel({
           ? `Signed sensor acknowledgment via ${command.bridge_device_id}`
           : command.error || `Waiting for bridge ${command.bridge_device_id} uplink & sensor wake window`,
       gatewayOrBridge: command.bridge_device_id,
-      requestedAt: command.applied_at || new Date().toISOString(),
-      queuedAt: command.applied_at || new Date().toISOString(),
-      transmittedAt: mapped === 'transmitted' || mapped === 'confirmed' ? command.applied_at || new Date().toISOString() : null,
+      requestedAt: command.queued_at || command.applied_at || new Date().toISOString(),
+      queuedAt: command.queued_at || command.applied_at || new Date().toISOString(),
+      transmittedAt: mapped === 'transmitted' || mapped === 'confirmed' ? command.applied_at || command.queued_at || new Date().toISOString() : null,
       resolvedAt: command.applied_at || null,
       error: command.error || null,
     };

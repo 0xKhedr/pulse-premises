@@ -27,7 +27,7 @@ export type WorkspaceProps = {
 /** Primary destinations in the 48px Carbon left icon rail (matching 1g). */
 const RAIL_ITEMS: Array<{ href: string; label: string; icon: IconName; match?: string[] }> = [
   { href: '/admin', label: 'Overview', icon: 'overview' },
-  { href: '/premises', label: 'Premises', icon: 'map', match: ['/sites/'] },
+  { href: '/premises', label: 'Monitor', icon: 'map', match: ['/sites/'] },
   { href: '/device-capabilities-manager', label: 'Devices', icon: 'device' },
   { href: '/gateway-monitor', label: 'Gateways', icon: 'gateway' },
   { href: '/admin/ble-bridges', label: 'Intermediate gateways', icon: 'bluetooth' },
@@ -94,8 +94,13 @@ export default function Workspace({
     const id = value;
     window.localStorage.setItem(SITE_STORAGE_KEY, String(id));
     setStoredSiteId(id);
-    if (activeItem?.siteScoped && pathname === activeItem.href) router.push(`${pathname}?site=${encodeURIComponent(id)}`);
-    else if (pageSiteId) router.push(`/premises?site=${encodeURIComponent(id)}`);
+    if (activeItem?.siteScoped && pathname === activeItem.href) {
+      const nextParams = new URLSearchParams(window.location.search);
+      nextParams.set('site', id);
+      router.push(`${pathname}?${nextParams.toString()}`);
+    } else if (pageSiteId) {
+      router.push(`/premises?site=${encodeURIComponent(id)}`);
+    }
   }
 
   useEffect(() => {
@@ -305,19 +310,20 @@ export default function Workspace({
             <Link
               href="/admin/alarms"
               className={`carbon-rail-item${pathname === '/admin/alarms' ? ' active' : ''}`}
-              aria-label="Alarms"
-              title="Alarms"
+              aria-label="Alerts"
+              title="Alerts"
               aria-current={pathname === '/admin/alarms' ? 'page' : undefined}
             >
               <Icon name="bell" size={20} />
             </Link>
             <Link
-              href="/admin/provision-options"
-              className={`carbon-rail-item${pathname.startsWith('/admin/provision') ? ' active' : ''}`}
-              aria-label="Administration"
-              title="Administration"
+              href="/admin/audit-log"
+              className={`carbon-rail-item${pathname === '/admin/audit-log' ? ' active' : ''}`}
+              aria-label="Audit log"
+              title="Audit log"
+              aria-current={pathname === '/admin/audit-log' ? 'page' : undefined}
             >
-              <Icon name="settings" size={20} />
+              <Icon name="log" size={20} />
             </Link>
           </aside>
 

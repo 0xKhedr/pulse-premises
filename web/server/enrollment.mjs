@@ -4,7 +4,7 @@ import { audit } from './audit.mjs';
 import { env, integer, ttsUrl } from './config.mjs';
 import { insert, one, query, update } from './db.mjs';
 import { ApiError, check, notFound } from './errors.mjs';
-import { applyProfile, createDeviceRow, defaultProfile, deviceRow } from './end-devices.mjs';
+import { applyProfile, createDeviceRow, defaultProfile, deviceRow, deviceState } from './end-devices.mjs';
 import { hex, parseJoin, recoverMac, verifyJoin } from './identity.mjs';
 import { deleteDevice, inspectDevice, registerDevice } from './integrations.mjs';
 import { enc, tts } from './tts.mjs';
@@ -46,6 +46,7 @@ function candidateMessage(row, devices) {
     created_at: row.created_at,
     updated_at: row.updated_at,
     status,
+    connection_state: device ? deviceState(device).connection_state : null,
     last_seen_at: row.last_seen_at,
     seen_count: row.seen_count,
     gateway_id: row.gateway_id,
@@ -56,6 +57,7 @@ function candidateMessage(row, devices) {
     registration_error: row.registration_error,
     online_at: row.online_at,
     ttn_check: row.ttn_check,
+    ttn_checked_at: row.ttn_check?.checked_at ?? null,
     waiting_seconds: waiting,
     attention_required: status === 'registration_failed' || waiting >= integer('AUTO_ENROLLMENT_JOIN_WAIT_SECONDS', 900),
     registered: !!device,
@@ -66,7 +68,7 @@ async function enrollmentStatus(applicationId) {
   const state = windowOf(applicationId);
   const remaining = Math.max(0, Math.floor((state.expires - Date.now()) / 1000));
   const rows = await query('SELECT * FROM pulse.enrollment_candidates WHERE application_id=$1 ORDER BY last_seen_at DESC', [applicationId]);
-  const devices = new Map((await query('SELECT device_id FROM pulse.end_devices WHERE application_id=$1', [applicationId])).map(row => [row.device_id, row]));
+  const devices = new Map((await query('SELECT device_id, last_seen_at, placed FROM pulse.end_devices WHERE application_id=$1', [applicationId])).map(row => [row.device_id, row]));
   const candidates = rows.map(row => candidateMessage(row, devices));
   return {
     enabled: true,
@@ -185,7 +187,7 @@ async function decide(context, applicationId, devEui, kind) {
   if (kind === 'check') {
     let result;
     try { result = await inspectDevice(context.session, applicationId, row.device_id, row.dev_eui); } catch (error) { result = { error: error.body?.message || error.message }; }
-    await update('enrollment_candidates', row.id, { ttn_check: JSON.stringify(result) });
+    await update('enrollment_candidates', row.id, { ttn_check: JSON.stringify({ ...result, checked_at: new Date().toISOString() }) });
   } else if (kind === 'reconsider') {
     check(row.status === 'rejected', 'Only rejected devices can be returned to review', 'failed_precondition', 'not_rejected');
     await update('enrollment_candidates', row.id, { status: 'pending', decided_by: user, decided_at: new Date(), registration_error: null, ttn_check: null });

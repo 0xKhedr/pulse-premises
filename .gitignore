@@ -56,3 +56,9 @@ web/.npm-cache/
 web/*.tsbuildinfo
 web/data/
 web/uploads/
+
+# Private Raspberry Pi deployment credentials and SSH configuration
+/.pi-deploy/
+
+# Local firmware handoff archives may contain deployment credentials.
+/firmware/solar_device/*.zip

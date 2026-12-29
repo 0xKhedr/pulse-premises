@@ -293,20 +293,31 @@ function DeviceDetail({ siteId, device, profiles, onClose, onUpdated, onSendDown
     setPresBusy(true);
     try {
       const patch: Partial<DeviceStatus> = {};
-      if (nameChanged && device.registered !== false) {
-        await requestJson(tts('applications', siteId, 'devices', device.device_id), {
-          method: 'PUT',
-          json: { end_device: { ids: { device_id: device.device_id }, name }, field_mask: { paths: ['name'] } },
-        });
+      const pulseBody: Record<string, unknown> = {};
+      const pulsePaths: string[] = [];
+      if (nameChanged) {
+        if (device.registered !== false) {
+          await requestJson(tts('applications', siteId, 'devices', device.device_id), {
+            method: 'PUT',
+            json: { end_device: { ids: { device_id: device.device_id }, name }, field_mask: { paths: ['name'] } },
+          });
+        } else {
+          pulseBody.name = name;
+          pulsePaths.push('name');
+        }
         patch.label = name;
       }
       if (iconChanged) {
         const iconValue = iconDraft === 'auto' ? null : iconDraft;
+        pulseBody.map_icon = iconValue;
+        pulsePaths.push('map_icon');
+        patch.map_icon = iconValue;
+      }
+      if (pulsePaths.length) {
         await requestJson(pulsePath, {
           method: 'PUT',
-          json: { end_device: { map_icon: iconValue }, field_mask: { paths: ['map_icon'] } },
+          json: { end_device: pulseBody, field_mask: { paths: pulsePaths } },
         });
-        patch.map_icon = iconValue;
       }
       onUpdated(device.device_id, patch);
       if (patch.label) setLabelDraft(patch.label);
@@ -380,9 +391,9 @@ function DeviceDetail({ siteId, device, profiles, onClose, onUpdated, onSendDown
       onClose={onClose}
     >
       {inspectorTab === 'overview' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <div className="inspector-stack">
           <ConditionCell status={evaluated} size={20} />
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          <div className="device-signal-row">
             <SignalStrip signals={evaluated.signals} />
             <FreshnessStamp
               freshness={evaluated.freshness}
@@ -434,7 +445,7 @@ function DeviceDetail({ siteId, device, profiles, onClose, onUpdated, onSendDown
       )}
 
       {inspectorTab === 'controls' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+        <div>
           <DetailSection title="Remote command">
             <p className="hint" style={{ marginTop: 0 }}>
               Queue a LoRaWAN or BLE command and track confirmation by reported state.
@@ -558,7 +569,7 @@ function DeviceDetail({ siteId, device, profiles, onClose, onUpdated, onSendDown
       )}
 
       {inspectorTab === 'events' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <div className="inspector-stack">
           <CommandLogTable
             commands={deviceCommands}
             scopeLabel={deviceName(device)}
@@ -566,14 +577,14 @@ function DeviceDetail({ siteId, device, profiles, onClose, onUpdated, onSendDown
           />
           <div className="pi-relationships">
             <span className="pi-relationships-title">History &amp; alerts</span>
-            <Link href={`/admin/alarms?site=${encodeURIComponent(siteId)}`}>Review site alarm history</Link>
+            <Link href={`/admin/alarms?site=${encodeURIComponent(siteId)}`}>Review site alert history</Link>
             <Link href={deviceHref(siteId, device.device_id)}>View recent decoded uplinks</Link>
           </div>
         </div>
       )}
 
       {inspectorTab === 'technical' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <div className="inspector-stack">
           <ResourceIdentity
             name={deviceName(device)}
             technology={tech}
@@ -1161,7 +1172,11 @@ export default function DeviceCapabilitiesClient() {
           description="Acceptance or transmission by TTS is never confirmation. Only a matching reported state confirms execution."
           onClose={() => setDownlinkFor(null)}
         >
-          <DeviceDownlinkPanel embedded selectedDeviceId={downlinkFor} />
+          <DeviceDownlinkPanel
+            embedded
+            selectedDeviceId={downlinkFor}
+            transport={devices.find(d => d.device_id === downlinkFor)?.transport}
+          />
         </Modal>
       )}
 

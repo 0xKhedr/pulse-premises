@@ -17,7 +17,7 @@ Install the ESP32 board package and these Arduino libraries:
 - MCCI LoRaWAN LMIC library, configured for **EU868** and **SX1276** in its
   `project_config/lmic_project_config.h` (`CFG_eu868` and `CFG_sx1276_radio`).
 - Adafruit SSD1306 and Adafruit GFX Library (including their dependencies).
-- OneWire and DallasTemperature.
+- OneWire by Paul Stoffregen. This sketch now uses OneWire directly.
 
 Wire, SPI, Preferences, Wi-Fi, WebServer and mbedTLS come with the ESP32 core.
 Select the TTGO LoRa32 board's V2.1 revision. From the directory containing
@@ -41,6 +41,50 @@ ESP32 compilation and physical BLE/LoRaWAN operation have not been verified.
 
 Disconnected or invalid probes are omitted from telemetry. A missing OLED
 does not prevent Serial/Wi-Fi setup or forwarding.
+
+## Fixed OLED dashboard and troubleshooting
+
+After startup the screen keeps the same layout. For example,
+
+```text
+Solar Roof
+Wired           1/2
+  Ambient      22.5 C
+  Panel       Missing
+BLE Scan  3   Q: 2
+P:12.3 R:-4.5 deg
+LoRa           JOINED
+```
+
+- Wired counts fresh, valid temperatures only. Use exactly one DS18B20 on
+  each GPIO. The node converts them one at a time, first during the normal
+  three-second startup window and then while the bridge is running. Each
+  conversion gets at least 800 ms. The reader checks each probe's power mode
+  and holds the data line high during conversion if it reports parasite power.
+  Keep the documented external supply and pull-ups.
+- Reading means the first sample is pending. Missing means no presence pulse.
+  ROM CRC and Data CRC indicate failed address and temperature checksums.
+  Wrong ID indicates a family other than 0x28. Bad data means an invalid
+  configuration byte. Range means outside -55 to 125 C. Stale means more
+  than 10 seconds since the last measurement on that channel. Failed reads
+  are retried up to twice and invalid channels are excluded from uplinks.
+- The sensor also returns exactly 85 C at power-on, even with a valid CRC.
+  The display shows `85? Reset` and omits that value unless the same probe
+  has a fresh, uninterrupted prior reading within 2 C of 85 C. This filter
+  can also suppress a real 85 C reading at startup or after a fault.
+- Serial prints a Before radios summary. If both readings are OK there and
+  fail during live sampling, check the supply during radio activity. If both
+  fail before radio startup, check the shared supply and ground first.
+- BLE counts distinct remote sensors heard in the last five minutes. Q counts
+  remote samples waiting to be sent. The line below shows the latest BLE sample.
+  Hold means scanning is paused.
+- At 115200 baud, check the DS18B20 logs for detection, first reading and read
+  failures per GPIO. If missing, check power, common ground, and each pull-up
+  to 3.3 V. GPIO13 doubles as SD chip select on this board. Leave SD unused.
+- If wired temperatures appear locally, check Serial for the FPort 1 queue
+  message and then verify receipt in TTN. Queueing alone does not confirm delivery.
+  Wired channels belong to the main device. BLE children use FPort 30 and
+  their own identities. Wired probes never appear in BLE discovery.
 
 ## Credentials and enrollment
 

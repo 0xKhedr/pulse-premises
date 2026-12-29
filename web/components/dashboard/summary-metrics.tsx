@@ -25,11 +25,11 @@ export function SummaryMetrics({ data, loading }: { data: PortfolioSummary | nul
       tone: gateways && gateways.total > 0 && gateways.online < gateways.total ? 'warn' : undefined,
     },
     {
-      label: 'Active alarms',
+      label: 'Active alerts',
       value: formatCount(devices?.active_alarms),
-      caption: devices?.active_alarms ? 'Awaiting acknowledgement' : 'No open alarms',
+      caption: devices?.active_alarms ? 'Awaiting acknowledgement' : 'No open alerts',
       href: '/admin/alarms',
-      link: 'Review alarms',
+      link: 'Review alerts',
       tone: devices ? (devices.active_alarms > 0 ? 'bad' : 'good') : undefined,
     },
     {

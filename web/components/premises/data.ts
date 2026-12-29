@@ -124,7 +124,11 @@ export function deviceFrom(siteId: string, part: PulseEndDevice | null, register
 
 function gatewayStatus(stats?: ConnectionStats): { status: string; last_seen: string | null } {
   const last_seen = stats?.last_status_received_at || stats?.last_uplink_received_at || stats?.connected_at || null;
-  return { status: stats?.connected_at && !stats.disconnected_at ? 'online' : 'offline', last_seen };
+  if (!stats) return { status: 'unknown', last_seen };
+  const online = Boolean(
+    stats.connected_at && (!stats.disconnected_at || Date.parse(stats.connected_at) > Date.parse(stats.disconnected_at)),
+  );
+  return { status: online ? 'online' : 'offline', last_seen };
 }
 
 /** Connection stats of many gateways, keyed by gateway ID (empty when the Gateway Server cannot say). */

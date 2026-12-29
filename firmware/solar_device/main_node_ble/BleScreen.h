@@ -2,11 +2,11 @@
 #include <stdio.h>
 #include "BleRelayProtocol.h"
 
-// This header is identical in both standalone BLE sketch folders.
+// Solar main node OLED layout.
 namespace BleScreen {
 struct Page {
     const char* title;
-    char rows[5][22] = {};
+    char rows[6][22] = {};
 };
 
 struct Reception {
@@ -35,55 +35,28 @@ inline Reception reception(const BleRelay::Queue& queue, uint32_t now) {
     return result;
 }
 
-inline Page gateway(const char* name, const char* identity, const char* radio,
-                    bool scanning, uint32_t txCount, bool scheduled,
-                    uint32_t deadline, uint32_t interval, uint32_t now,
-                    const Reception& rx, bool details) {
+inline Page gateway(const char* name, const char* radio, bool scanning,
+                    const Reception& rx, unsigned wired, const char* ambient, const char* panel) {
     Page page;
-    page.title = details ? "GATEWAY DETAILS" : "BLE GATEWAY";
-    if (!details) {
-        snprintf(page.rows[0], 22, "%.21s", name);
-        snprintf(page.rows[1], 22, "LoRa: %.15s", radio);
-        snprintf(page.rows[2], 22, "BLE: %s", scanning ? "SCANNING" : "PAUSED");
-        snprintf(page.rows[3], 22, "Sensors:%u Queue:%u", rx.sensors, rx.pending);
-        if (scheduled) {
-            const uint32_t remaining = int32_t(now - deadline) >= 0 ? 0 : (deadline - now + 999) / 1000;
-            snprintf(page.rows[4], 22, "TX:%lu Next:%lus", (unsigned long)txCount, (unsigned long)remaining);
-        } else snprintf(page.rows[4], 22, "TX:%lu Radio pending", (unsigned long)txCount);
+    page.title = name;
+    snprintf(page.rows[0], 22, "Wired           %u/2", wired);
+    snprintf(page.rows[1], 22, "  Ambient  %10s", ambient);
+    snprintf(page.rows[2], 22, "  Panel    %10s", panel);
+    snprintf(page.rows[3], 22, "BLE %s %2u   Q:%2u", scanning ? "Scan" : "Hold", rx.sensors, rx.pending);
+    if (!rx.hasSample) {
+        snprintf(page.rows[4], 22, "No recent BLE samples");
+    } else if (rx.frame[0] == BleRelay::TiltVersion) {
+        snprintf(page.rows[4], 22, "P:%.1f R:%.1f deg",
+                 BleRelay::pitch(rx.frame) / 10.0, BleRelay::roll(rx.frame) / 10.0);
+    } else if (rx.frame[0] == BleRelay::TrackerVersion) {
+        snprintf(page.rows[4], 22, "Tracker %ddBm", rx.rssi);
     } else {
-        snprintf(page.rows[0], 22, "EUI %.16s", identity);
-        snprintf(page.rows[1], 22, "Forward every %lus", (unsigned long)interval);
-        if (rx.hasSample) {
-            snprintf(page.rows[2], 22, "ID %02X%02X%02X%02X%02X%02X", rx.frame[1], rx.frame[2],
-                     rx.frame[3], rx.frame[4], rx.frame[5], rx.frame[6]);
-            snprintf(page.rows[3], 22, "%ddBm Age:%lus", rx.rssi, (unsigned long)(rx.ageMs / 1000));
-            if (rx.frame[0] == BleRelay::TrackerVersion) {
-                snprintf(page.rows[4], 22, "TRACKER Ref:%ddBm", int(int8_t(rx.frame[13])));
-            } else if (rx.frame[0] == BleRelay::TiltVersion) {
-                snprintf(page.rows[4], 22, "P:%.1f R:%.1f deg",
-                         BleRelay::pitch(rx.frame) / 10.0, BleRelay::roll(rx.frame) / 10.0);
-            } else {
-                const int16_t temperature = int16_t((uint16_t(rx.frame[13]) << 8) | rx.frame[14]);
-                snprintf(page.rows[4], 22, "T:%.1fC RH:%.1f%%", temperature / 10.0, rx.frame[15] / 2.0);
-            }
-        } else snprintf(page.rows[2], 22, "No recent BLE samples");
+        const int16_t temperature = int16_t((uint16_t(rx.frame[13]) << 8) | rx.frame[14]);
+        snprintf(page.rows[4], 22, "T:%.1fC RH:%.1f%%", temperature / 10.0, rx.frame[15] / 2.0);
     }
+    snprintf(page.rows[5], 22, "LoRa      %11s", radio);
     return page;
 }
-
-inline Page sensor(const char* identity, const char* model, bool valid,
-                   float temperature, float humidity, const char* phase, uint32_t interval) {
-    Page page;
-    page.title = "BLE SENSOR";
-    snprintf(page.rows[0], 22, "ID %.12s", identity);
-    snprintf(page.rows[1], 22, "%.21s", model);
-    if (valid) snprintf(page.rows[2], 22, "T:%.1fC RH:%.1f%%", double(temperature), double(humidity));
-    else snprintf(page.rows[2], 22, "No valid reading");
-    snprintf(page.rows[3], 22, "%.21s", phase);
-    snprintf(page.rows[4], 22, "Sample every %lus", (unsigned long)interval);
-    return page;
-}
-
 inline Page setup(bool gateway, const char* identity, const char* ssid, const char* password) {
     Page page;
     page.title = gateway ? "GATEWAY SETUP" : "BLE SENSOR SETUP";
@@ -105,8 +78,8 @@ void draw(Display& display, const Page& page) {
     display.setCursor(2, 1);
     for (size_t i = 0; page.title[i] && i < 20; ++i) display.write(page.title[i]);
     display.setTextColor(1);
-    for (unsigned row = 0; row < 5; ++row) {
-        display.setCursor(0, 14 + row * 10);
+    for (unsigned row = 0; row < 6; ++row) {
+        display.setCursor(0, 11 + row * 9);
         display.print(page.rows[row]);
     }
     display.display();

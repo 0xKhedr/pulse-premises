@@ -12,13 +12,13 @@ import { renderSimplePdf } from './pdf.mjs';
 
 export const METRICS = {
   temperature: { keys: ['temperature', 'temp', 'temperature_c', 'temperature_1'], unit: '°C', how: 'avg', label: 'Temperature' },
-  humidity: { keys: ['humidity', 'relative_humidity', 'relative_humidity_2'], unit: '%', how: 'avg', label: 'Humidity' },
+  humidity: { keys: ['humidity', 'relative_humidity', 'relative_humidity_2', 'humidity_1'], unit: '%', how: 'avg', label: 'Humidity' },
   co2: { keys: ['co2', 'co2_ppm', 'eco2'], unit: 'ppm', how: 'avg', label: 'CO₂' },
   pm25: { keys: ['pm25', 'pm2_5'], unit: 'µg/m³', how: 'avg', label: 'PM2.5' },
-  lux: { keys: ['lux', 'light', 'illuminance'], unit: 'lux', how: 'avg', label: 'Illuminance' },
-  occupancy: { keys: ['occupancy', 'people_count', 'occupants'], unit: 'people', how: 'sum', label: 'Occupancy' },
+  lux: { keys: ['lux', 'light', 'illuminance', 'luminosity'], unit: 'lux', how: 'avg', label: 'Illuminance' },
+  occupancy: { keys: ['occupancy', 'people_count', 'occupants', 'motion', 'presence'], unit: 'people', how: 'sum', label: 'Occupancy' },
   power_w: { keys: ['power_w', 'power', 'active_power'], unit: 'W', how: 'sum', label: 'Power' },
-  energy_kwh: { keys: ['energy_kwh'], unit: 'kWh', how: 'sum', label: 'Energy' },
+  energy_kwh: { keys: ['energy_kwh', 'energy', 'kwh'], unit: 'kWh', how: 'sum', label: 'Energy' },
   water_lpm: { keys: ['water_lpm', 'water_flow'], unit: 'L/min', how: 'sum', label: 'Water flow' },
   smoke: { keys: ['smoke', 'smoke_alarm'], unit: '', how: 'max', label: 'Smoke / fire' },
   leak: { keys: ['leak', 'water_leak'], unit: '', how: 'max', label: 'Water leak' },
@@ -99,8 +99,7 @@ export function hasMetricKey(telemetry, metric) {
 }
 
 export function pointState(telemetry, lastSeenAt, metric, freshnessSeconds, nowMs = Date.now()) {
-  if (!telemetry || typeof telemetry !== 'object') return 'no_data';
-  if (!hasMetricKey(telemetry, metric)) return 'not_configured';
+  if (!telemetry || typeof telemetry !== 'object' || !hasMetricKey(telemetry, metric)) return 'not_configured';
   if (pickMetric(telemetry, metric) == null) return 'no_data';
   const ts = lastSeenAt ? new Date(lastSeenAt).getTime() : null;
   if (!ts || (nowMs - ts) / 1000 > freshnessSeconds) return 'stale';
@@ -241,24 +240,35 @@ export async function scopedDevices(applicationId, filters = {}) {
 
 export function computeKpi(devices, metric, cfg, nowMs = Date.now()) {
   const vals = [];
+  const staleVals = [];
   const states = [];
-  let hasStale = false;
   for (const d of devices) {
     const st = pointState(d.telemetry, d.last_seen_at, metric, cfg.freshness_seconds, nowMs);
     states.push(st);
     const v = pickMetric(d.telemetry, metric);
     if (st === 'live' && v != null) vals.push(v);
-    else if (st === 'stale' && v != null) hasStale = true;
+    else if (st === 'stale' && v != null) staleVals.push(v);
   }
   const { unit, how } = METRICS[metric];
+  const combine = list => {
+    const raw = how === 'sum' ? list.reduce((a, b) => a + b, 0) : how === 'max' ? Math.max(...list) : list.reduce((a, b) => a + b, 0) / list.length;
+    return Number(raw.toFixed(2));
+  };
   if (vals.length) {
-    const raw = how === 'sum' ? vals.reduce((a, b) => a + b, 0) : how === 'max' ? Math.max(...vals) : vals.reduce((a, b) => a + b, 0) / vals.length;
-    const value = Number(raw.toFixed(2));
+    const value = combine(vals);
     return { value, unit, state: 'live', n: vals.length, status: thresholdStatus(metric, value, cfg) };
   }
-  if (hasStale) return { value: null, unit, state: 'stale', n: 0, status: null };
+  if (staleVals.length) {
+    return { value: combine(staleVals), unit, state: 'stale', n: staleVals.length, status: null };
+  }
   if (states.includes('no_data')) return { value: null, unit, state: 'no_data', n: 0, status: null };
   return { value: null, unit, state: 'not_configured', n: 0, status: null };
+}
+
+function withSeriesFallback(kpi, curSeries) {
+  if (kpi.value != null || !curSeries?.length) return kpi;
+  const latest = curSeries[curSeries.length - 1][1];
+  return { ...kpi, value: latest, state: 'stale', status: null };
 }
 
 /** Fetches bucketed historical series from pulse.uplink_messages for the given devices and metrics. */
@@ -454,8 +464,8 @@ export async function buildDashboard(applicationId, section, filters = {}) {
     const { byMetric, raw } = await bucketSeries(applicationId, deviceIds, range.prevStart, range.end, range.bucket, ALL_METRICS);
     const kpis = {};
     for (const m of ALL_METRICS) {
-      const k = computeKpi(devices, m, cfg, nowMs);
       const [cur, prev] = splitSeries(byMetric[m], startSec);
+      const k = withSeriesFallback(computeKpi(devices, m, cfg, nowMs), cur);
       kpis[m] = { ...k, comparison: compareValues(avgSeries(cur), avgSeries(prev), METRICS[m].unit) };
     }
     const es = computeEnergy(raw, range.start.getTime(), range.end.getTime(), cfg);
@@ -520,7 +530,7 @@ export async function buildDashboard(applicationId, section, filters = {}) {
         energy_kwh: { value: es.total_kwh, unit: 'kWh', state: es.total_kwh == null ? 'no_data' : 'live', comparison: compareValues(es.total_kwh, ep.total_kwh, 'kWh') },
         cost: { value: es.cost, currency: cfg.tariff.currency, comparison: compareValues(es.cost, ep.cost, cfg.tariff.currency), unavailable_reason: es.cost != null ? null : !tariffConfigured ? 'No electricity tariff configured (Settings)' : 'No energy data' },
         peak_power: { value: peak, unit: 'W', comparison: compareValues(peak, prevPeak, 'W') },
-        current_power: computeKpi(devices, 'power_w', cfg, nowMs),
+        current_power: withSeriesFallback(computeKpi(devices, 'power_w', cfg, nowMs), cur),
         renewable,
       },
       power_series: cur,
@@ -541,8 +551,8 @@ export async function buildDashboard(applicationId, section, filters = {}) {
     const series = {};
     const stats = {};
     for (const m of names) {
-      const k = computeKpi(devices, m, cfg, nowMs);
       const [cur, prev] = splitSeries(byMetric[m], startSec);
+      const k = withSeriesFallback(computeKpi(devices, m, cfg, nowMs), cur);
       kpis[m] = { ...k, comparison: compareValues(avgSeries(cur), avgSeries(prev), METRICS[m].unit) };
       series[m] = cur;
       stats[m] = seriesStats(cur);
@@ -566,7 +576,7 @@ export async function buildDashboard(applicationId, section, filters = {}) {
     const { byMetric } = await bucketSeries(applicationId, deviceIds, range.prevStart, range.end, range.bucket, ['occupancy', 'power_w']);
     const [cur, prev] = splitSeries(byMetric.occupancy, startSec);
     const [curPower] = splitSeries(byMetric.power_w, startSec);
-    const current = computeKpi(devices, 'occupancy', cfg, nowMs);
+    const current = withSeriesFallback(computeKpi(devices, 'occupancy', cfg, nowMs), cur);
     const stats = seriesStats(cur);
 
     // 24-hour hourly profile & peak 2-hour window
@@ -677,7 +687,7 @@ function buildReportPdf(applicationId, section, data) {
 
   const alarms = data.recent_alarms || data.alarms || [];
   if (alarms.length) {
-    lines.push({ kind: 'h2', text: `Recent Alarms (${alarms.length})` });
+    lines.push({ kind: 'h2', text: `Recent Alerts (${alarms.length})` });
     lines.push({ kind: 'row', bold: true, cols: ['Time', 'Device', 'Severity', 'Message'] });
     for (const a of alarms.slice(0, 15)) {
       lines.push({ kind: 'row', cols: [String(a.created_at || '').slice(0, 16).replace('T', ' '), a.device_id, a.severity || 'info', a.alarm_message || ''] });
@@ -705,13 +715,21 @@ export function dashboardRoutes(add) {
     const data = await buildDashboard(appId, section, filters);
     const fmt = context.query.get('format');
     if (fmt === 'csv') {
-      const rows = Object.entries(data.kpis || {}).map(([metric, k]) => ({
-        metric,
-        value: k.value ?? '',
-        unit: k.unit ?? k.currency ?? '',
-        state: k.state ?? '',
-        status: k.status ?? '',
-      }));
+      const rows = section === 'safety'
+        ? (data.cards || []).map(card => ({
+            metric: card.key,
+            label: card.label,
+            state: card.state,
+            value: card.value ?? '',
+            total: card.total ?? '',
+          }))
+        : Object.entries(data.kpis || {}).map(([metric, k]) => ({
+            metric,
+            value: k.value ?? '',
+            unit: k.unit ?? k.currency ?? '',
+            state: k.state ?? '',
+            status: k.status ?? '',
+          }));
       return csv(rows, `${appId}-${section}-report.csv`);
     }
     if (fmt === 'pdf') {

@@ -352,6 +352,25 @@ CREATE TABLE IF NOT EXISTS pulse.alarm_rule_overrides (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS alarm_rule_override_index ON pulse.alarm_rule_overrides (application_id, device_id, rule_code);
 
+-- E-mail recipients notified when alarms are raised or mailed on demand.
+CREATE TABLE IF NOT EXISTS pulse.alarm_recipients (
+  id uuid NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
+  created_at timestamp with time zone NOT NULL,
+  updated_at timestamp with time zone NOT NULL,
+  email character varying NOT NULL,
+  enabled boolean NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS alarm_recipient_email_index ON pulse.alarm_recipients (email);
+
+-- A single row: the alarm e-mail template.
+CREATE TABLE IF NOT EXISTS pulse.alarm_email_templates (
+  id uuid NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
+  created_at timestamp with time zone NOT NULL,
+  updated_at timestamp with time zone NOT NULL,
+  subject_template character varying NOT NULL,
+  body_template text NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS pulse.audit_events (
   id uuid NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
   created_at timestamp with time zone NOT NULL,

@@ -67,7 +67,7 @@ export default function BuildingAssistant({
       role: 'bot',
       data: {
         kind: 'help',
-        reply: 'Hi! Ask me about live sensor readings, alarms, indoor trackers, energy statistics, or how to use any page.',
+        reply: 'Hi! Ask me about live sensor readings, alerts, indoor trackers, energy statistics, or how to use any page.',
       },
     },
   ]);
@@ -263,7 +263,7 @@ export default function BuildingAssistant({
             <input
               type="text"
               maxLength={500}
-              placeholder="Ask about sensors, alarms, trackers…"
+              placeholder="Ask about sensors, alerts, trackers…"
               aria-label="Ask Pulse Assistant"
               value={input}
               disabled={busy}

@@ -16,20 +16,20 @@ export type NavItem = {
 };
 
 export const NAV_SECTIONS: Array<{ title: NavSection; description: string }> = [
-  { title: 'Operate', description: 'Live status, statistics and alarms' },
+  { title: 'Operate', description: 'Live status, statistics and alerts' },
   { title: 'Premises', description: 'Live map, buildings, floors, zones and assets' },
   { title: 'Network', description: 'Devices, gateways and BLE bridges' },
-  { title: 'Device library', description: 'Sensor profiles, alarm rules and payload decoders' },
-  { title: 'Administration', description: 'Provisioning and audit trail' },
+  { title: 'Device library', description: 'Sensor profiles, alert rules and payload decoders' },
+  { title: 'Administration', description: 'Administrative audit trail' },
 ];
 
 /** The one list of admin pages: sidebar, breadcrumbs, Ctrl K palette and dashboard tools all read it. */
 export const ADMIN_NAVIGATION: NavItem[] = [
   { href: '/admin', label: 'Overview', section: 'Operate', icon: 'overview', keywords: 'dashboard home' },
   { href: '/dashboards', label: 'Statistics', section: 'Operate', icon: 'sliders', keywords: 'dashboards analytics energy environment occupancy safety comfort reports', siteScoped: true },
-  { href: '/admin/alarms', label: 'Alarms', section: 'Operate', icon: 'bell', keywords: 'alerts history settings thresholds rules notifications overrides recipients' },
+  { href: '/admin/alarms', label: 'Alerts', section: 'Operate', icon: 'bell', keywords: 'alarms alerts history settings thresholds rules notifications overrides recipients email' },
 
-  { href: '/premises', label: 'Premises', section: 'Premises', icon: 'map', match: ['/sites/'], keywords: 'monitor live site map buildings floors floor plans zones assets placement gateways', siteScoped: true },
+  { href: '/premises', label: 'Monitor', section: 'Premises', icon: 'map', match: ['/sites/'], keywords: 'premises monitor live site map buildings floors floor plans zones assets placement gateways', siteScoped: true },
 
   { href: '/device-capabilities-manager', label: 'Devices', section: 'Network', icon: 'device', keywords: 'enrollment downlink capabilities nodes' },
   { href: '/gateway-monitor', label: 'Gateways', section: 'Network', icon: 'gateway', keywords: 'lorawan' },
@@ -37,8 +37,7 @@ export const ADMIN_NAVIGATION: NavItem[] = [
 
   { href: '/sensor-profile-manager', label: 'Sensor profiles', section: 'Device library', icon: 'sliders', match: ['/sensor-profile-editor'], keywords: 'decoder formatter telemetry' },
 
-  { href: '/admin/provision-options', label: 'Provisioning', section: 'Administration', icon: 'settings', keywords: 'provision options' },
-  { href: '/admin/audit-log', label: 'Audit log', section: 'Administration', icon: 'log' },
+  { href: '/admin/audit-log', label: 'Audit log', section: 'Administration', icon: 'log', keywords: 'audit history trail events' },
 ];
 
 /** Finds the navigation item a path belongs to (longest prefix wins). */

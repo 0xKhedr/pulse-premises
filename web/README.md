@@ -52,6 +52,20 @@ npm run preview -- --port 3001
 
 Start PostgreSQL first (`docker compose -f ../thethingsnetwork/docker-compose.yml up -d postgres` from `web/`). Preview creates a separate `pulse_preview` database using the credentials in `web/.env.local`, loads sample premises, devices, gateways, alarms, and telemetry, and runs a local read-only TTS stub so live data is untouched. Override the preview database with `SBMS_PREVIEW_DATABASE_URL` (database name must start with `pulse_preview_`).
 
+## Mock data
+
+Populate the configured PostgreSQL database (including The Things Stack Identity Server tables when present) with rich mock data covering multiple sites, buildings, architectural floor plans, zones, assets, sensor profiles, gateways, LoRaWAN/BLE devices, indoor RSSI trackers, BLE downlinks, enrollment & gateway candidates, alarms, rule overrides, 60-day multi-resolution telemetry history, audit events, and dashboard settings:
+
+```sh
+npm run mock:seed
+```
+
+Remove all mock data cleanly without touching real sites, devices, gateways, sessions, or settings:
+
+```sh
+npm run mock:clear
+```
+
 ```sh
 npm test
 npm run typecheck

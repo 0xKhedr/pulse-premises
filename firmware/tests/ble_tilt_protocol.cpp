@@ -31,9 +31,16 @@ int main() {
     assert(memcmp(frame, relay, sizeof(frame)) == 0);
     assert(int8_t(relay[24]) == -65 && relay[25] == 0 && relay[26] == 2);
     auto rx = BleScreen::reception(queue, 3000);
-    auto page = BleScreen::gateway("Solar", "0011223344556677", "JOINED",
-        true, 1, false, 0, 60, 3000, rx, true);
-    assert(strstr(page.rows[4], "P:12.3 R:-4.5"));
+    auto page = BleScreen::gateway("Solar", "JOINED", true, rx, 1, "22.5 C", "Missing");
+    assert(!strcmp(page.title, "Solar"));
+    assert(strstr(page.rows[0], "Wired") && strstr(page.rows[0], "1/2"));
+    assert(strstr(page.rows[1], "22.5 C") && strstr(page.rows[2], "Missing"));
+    assert(strstr(page.rows[3], "BLE Scan  1") && strstr(page.rows[4], "12.3 R:-4.5"));
+    assert(strstr(page.rows[5], "JOINED"));
+    page = BleScreen::gateway("Solar", "JOIN FAILED", false, {}, 2, "21.5 C", "31.2 C");
+    assert(strstr(page.rows[0], "2/2") && strstr(page.rows[3], "BLE Hold  0"));
+    assert(!strcmp(page.rows[4], "No recent BLE samples"));
+    assert(strstr(page.rows[5], "JOIN FAILED"));
     BleRelay::tiltBody(frame, identity, 43, -100, 200);
     assert(queue.ingest(frame, sizeof(frame), -60, 4000));
     queue.sent(slot, 42);

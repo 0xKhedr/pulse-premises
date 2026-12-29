@@ -108,7 +108,7 @@ export async function queueBleCommand(context) {
   }
   const latest = await one("UPDATE pulse.ble_downlinks SET status=$3,error=$4,updated_at=now() WHERE id=$1 AND sequence=$2 AND status='queueing' RETURNING *", [command.id, command.sequence, status, error]);
   await audit(context, 'ble_command_queued', 'end_device', deviceId, { sequence: Number(command.sequence), kind: command.kind, bridge_device_id: bridge.device_id, status }, applicationId);
-  return { command: publicCommand(latest || await one('SELECT * FROM pulse.ble_downlinks WHERE id=$1', [command.id])) };
+  return { bridge_device_id: bridge.device_id, command: publicCommand(latest || await one('SELECT * FROM pulse.ble_downlinks WHERE id=$1', [command.id])) };
 }
 export function bleControlRoutes(add) {
   const path = '/applications/{application_id}/ble_sensors/{device_id}/downlinks';

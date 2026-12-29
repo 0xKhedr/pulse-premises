@@ -9,12 +9,12 @@ export const metadata: Metadata = { title: 'Statistics & Dashboards | Pulse Prem
 export default async function DashboardsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ tab?: string }>;
+  searchParams: Promise<{ tab?: string; site?: string }>;
 }) {
   const user = await requireUser('/dashboards');
   const params = await searchParams;
   return (
-    <Workspace user={user} title="Statistics">
+    <Workspace user={user} title="Statistics" siteId={params.site || null}>
       <DashboardsClient initialTab={params.tab} />
     </Workspace>
   );

@@ -8,7 +8,7 @@ process.env.BLE_RELAY_KEY = '11'.repeat(32);
 
 const { aesCmac, parseJoin, verifyJoin, deriveDevEui, recoverMac } = await import('../server/identity.mjs');
 const { decodeBleSample } = await import('../server/ble.mjs');
-const { ruleMatches } = await import('../server/alarms.mjs');
+const { ruleMatches, renderEmailTemplate, emailConfigStatus, DEFAULT_EMAIL_TEMPLATE, alarmRoutes } = await import('../server/alarms.mjs');
 const { slug, validId, ID_PATTERN } = await import('../server/ids.mjs');
 const { ApiError } = await import('../server/errors.mjs');
 const { handleApi } = await import('../server/api.mjs');
@@ -260,6 +260,16 @@ test('dashboards analytics KPIs, thresholds and comfort score handle live and mi
   assert.equal(tempKpi.status, 'normal');
   assert.equal(thresholdStatus('co2', 1600, DEFAULT_SETTINGS), 'critical');
   assert.equal(computeKpi(devs, 'power_w', DEFAULT_SETTINGS, now).state, 'not_configured');
+  // Unseen device with null telemetry must not poison unconfigured metrics into no_data
+  const withUnseen = [...devs, { device_id: 'd4', telemetry: null, last_seen_at: null }];
+  assert.equal(computeKpi(withUnseen, 'power_w', DEFAULT_SETTINGS, now).state, 'not_configured');
+  // Stale-only readings still surface last-known value marked stale
+  const staleOnly = computeKpi([{ device_id: 'd3', telemetry: { temperature: 30 }, last_seen_at: stale }], 'temperature', DEFAULT_SETTINGS, now);
+  assert.equal(staleOnly.state, 'stale');
+  assert.equal(staleOnly.value, 30);
+  assert.equal(staleOnly.status, null);
+  // Cayenne motion/presence maps to occupancy
+  assert.equal(pickMetric({ motion: true }, 'occupancy'), 1);
   assert.equal(comfortScore(22, 45, 500, 5).label, 'Optimal');
   assert.equal(comfortScore(null, null, null, null).score, null);
 
@@ -321,4 +331,104 @@ test('gateway failure parser extracts UDP and Basics Station rejection details',
   assert.equal(bs.source_ip, '10.0.0.9');
 
   assert.equal(parseGatewayFailure({ namespace: 'gatewayserver/io/udp', msg: 'connected' }), null);
+});
+
+test('POST /profiles/validate excludes the profile being edited from duplicate code checks', async () => {
+  const { profileRoutes } = await import('../server/profiles.mjs');
+  const databaseKey = Symbol.for('pulse.database');
+  const previousDatabase = globalThis[databaseKey];
+  const existingUuid = '11111111-1111-4111-8111-111111111111';
+  globalThis[databaseKey] = {
+    pool: {
+      async query(sql, params) {
+        if (sql.includes('WHERE profile_id=$1')) {
+          return { rows: params[0] === 'custom-temp' ? [{ id: existingUuid }] : [] };
+        }
+        if (sql.includes('WHERE profile_code=$1 OR profile_id=$2')) {
+          return { rows: params[0] === 'CUSTOM_TEMP' ? [{ id: existingUuid }] : [] };
+        }
+        return { rows: [] };
+      },
+    },
+  };
+  const routes = new Map();
+  profileRoutes((method, path, handler) => routes.set(`${method} ${path}`, handler));
+  const validateHandler = routes.get('POST /profiles/validate');
+  try {
+    const payload = {
+      ids: { profile_id: 'custom-temp' },
+      profile_code: 'CUSTOM_TEMP',
+      profile_name: 'Custom Temperature',
+      node_type: 'environment',
+      capabilities: ['environment'],
+      payload_encoder_key: 'cayenne_lpp_v1',
+      formatters: { up_formatter: 'FORMATTER_CAYENNELPP', up_formatter_parameter: '' },
+      fields: [{ field_key: 'temperature', label: 'Temperature', data_type: 'number' }],
+      rules: [],
+    };
+    const sameProfile = await validateHandler({ body: { profile: payload } });
+    assert.equal(sameProfile.valid, true);
+    assert.deepEqual(sameProfile.errors, []);
+
+    const newProfileConflict = await validateHandler({ body: { profile: { ...payload, ids: undefined } } });
+    assert.equal(newProfileConflict.valid, false);
+    assert.ok(newProfileConflict.errors.includes('profile_code already exists'));
+  } finally {
+    if (previousDatabase === undefined) delete globalThis[databaseKey];
+    else globalThis[databaseKey] = previousDatabase;
+  }
+});
+
+test('alarm email template rendering, SMTP status, and email routes are wired properly', () => {
+  const rendered = renderEmailTemplate(DEFAULT_EMAIL_TEMPLATE.subject_template, {
+    severity: 'critical',
+    device_id: 'sensor-01',
+  });
+  assert.equal(rendered, 'Building alarm [critical]: sensor-01');
+  assert.equal(renderEmailTemplate('Alert on {device_id} ({unknown})', { device_id: 'n1' }), 'Alert on n1 ({unknown})');
+
+  const prev = {
+    ALERT_EMAIL_ENABLED: process.env.ALERT_EMAIL_ENABLED,
+    SMTP_SERVER: process.env.SMTP_SERVER,
+    SMTP_PORT: process.env.SMTP_PORT,
+    ALERT_EMAIL_FROM: process.env.ALERT_EMAIL_FROM,
+    ALERT_EMAIL_PASSWORD: process.env.ALERT_EMAIL_PASSWORD,
+    ALERT_EMAIL_TO: process.env.ALERT_EMAIL_TO,
+  };
+  try {
+    process.env.ALERT_EMAIL_ENABLED = 'true';
+    process.env.SMTP_SERVER = 'smtp.example.test';
+    process.env.SMTP_PORT = '465';
+    process.env.ALERT_EMAIL_FROM = 'alerts@example.test';
+    process.env.ALERT_EMAIL_PASSWORD = 'secret';
+    process.env.ALERT_EMAIL_TO = 'ops@example.test, noc@example.test';
+    const status = emailConfigStatus();
+    assert.equal(status.enabled, true);
+    assert.equal(status.configured, true);
+    assert.equal(status.smtp_server, 'smtp.example.test');
+    assert.equal(status.smtp_port, 465);
+    assert.equal(status.from, 'alerts@example.test');
+    assert.deepEqual(status.fallback_recipients, ['ops@example.test', 'noc@example.test']);
+    assert.equal('password' in status, false);
+  } finally {
+    for (const [k, v] of Object.entries(prev)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+
+  const registered = new Set();
+  alarmRoutes((method, routePath) => registered.add(`${method} ${routePath}`));
+  for (const expected of [
+    'GET /alarm_recipients',
+    'POST /alarm_recipients',
+    'PUT /alarm_recipients/{recipient_id}',
+    'DELETE /alarm_recipients/{recipient_id}',
+    'GET /alarm_email_template',
+    'PUT /alarm_email_template',
+    'POST /alarm_email/test',
+    'POST /applications/{application_id}/alarms/{alarm_id}/mail',
+  ]) {
+    assert.ok(registered.has(expected), `Missing alarm email route: ${expected}`);
+  }
 });

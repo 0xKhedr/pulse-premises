@@ -70,7 +70,7 @@ export function ConnectivityPanel({ data }: { data: PortfolioSummary | null }) {
           <div className="attention-list">
             {devices!.active_alarms > 0 && (
               <Link className="attention-item" data-tone="bad" href="/admin/alarms">
-                {plural(devices!.active_alarms, 'device')} with active alarms
+                {plural(devices!.active_alarms, 'device')} with active alerts
               </Link>
             )}
             {devices!.offline + devices!.stale > 0 && (
@@ -97,7 +97,7 @@ export function ConnectivityPanel({ data }: { data: PortfolioSummary | null }) {
               <p className="attention-ok">
                 <Icon name="check" />
                 {devices!.total
-                  ? 'All clear: no active alarms or connection issues.'
+                  ? 'All clear: no active alerts or connection issues.'
                   : 'Start with your estate, then add gateways and devices.'}
               </p>
             )}

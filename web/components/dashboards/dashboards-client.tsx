@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { pulse, requestJson } from '@/lib/api-client';
 import { usePulseEvents } from '@/lib/use-events';
@@ -97,9 +97,17 @@ function formatKpi(k?: KpiValue): string {
 function formatDelta(k?: KpiValue): string {
   if (k?.unavailable_reason) return k.unavailable_reason;
   const cmp = k?.comparison;
-  if (!cmp?.available) return k?.state === 'not_configured' ? 'Not configured' : k?.state === 'stale' ? 'Stale' : k?.state === 'no_data' ? 'No data' : '';
-  const sign = (cmp.diff ?? 0) > 0 ? '+' : '';
-  return cmp.pct != null ? `${sign}${cmp.pct}% vs prev` : `${sign}${cmp.diff} ${cmp.unit || ''} vs prev`;
+  const cmpText = cmp?.available
+    ? (() => {
+        const sign = (cmp.diff ?? 0) > 0 ? '+' : '';
+        return cmp.pct != null ? `${sign}${cmp.pct}% vs prev` : `${sign}${cmp.diff} ${cmp.unit || ''} vs prev`;
+      })()
+    : '';
+  if (k?.state === 'stale') {
+    return cmpText ? `Last known · ${cmpText}` : 'Stale — last known reading';
+  }
+  if (cmpText) return cmpText;
+  return k?.state === 'not_configured' ? 'Not configured' : k?.state === 'no_data' ? 'No data' : '';
 }
 
 /** SVG line chart with optional previous-period overlay, threshold lines, and abnormal spike dots. */
@@ -317,18 +325,26 @@ export default function DashboardsClient({ initialTab }: { initialTab?: string }
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
 
+  useEffect(() => {
+    if (initialTab && TABS.some(t => t.key === initialTab)) {
+      setTab(initialTab as TabKey);
+    }
+  }, [initialTab]);
+
   // Premises scope filters
   const [scope, setScope] = useState<ScopeOptions>({ buildings: [], floors: [], zones: [] });
   const [buildingId, setBuildingId] = useState('');
   const [floorId, setFloorId] = useState('');
   const [zoneId, setZoneId] = useState('');
 
-  const [data, setData] = useState<Record<string, unknown> | null>(null);
+  const [sectionData, setSectionData] = useState<{ key: string; payload: Record<string, unknown> } | null>(null);
   const [settings, setSettings] = useState<DashboardSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [flash, setFlash] = useState<FlashMessage>(null);
   const [savingSettings, setSavingSettings] = useState(false);
+  const requestSeq = useRef(0);
+  const eventTimer = useRef<number | undefined>(undefined);
 
   // Load building / floor / zone filter options whenever site changes.
   useEffect(() => {
@@ -366,17 +382,22 @@ export default function DashboardsClient({ initialTab }: { initialTab?: string }
     return p.toString();
   }, [range, customStart, customEnd, buildingId, floorId, zoneId]);
 
-  const loadSection = useCallback(async () => {
+  const sectionKey = `${siteId ?? ''}:${tab}:${queryParams}`;
+
+  const loadSection = useCallback(async (silent = false) => {
+    const seq = ++requestSeq.current;
     if (tab === 'settings') {
-      setLoading(true);
+      if (!silent) setLoading(true);
       try {
         const resp = await requestJson<{ settings: DashboardSettings }>(pulse('dashboard_settings'));
+        if (seq !== requestSeq.current) return;
         setSettings(resp.settings);
         setError('');
       } catch (err) {
+        if (seq !== requestSeq.current) return;
         setError(err instanceof Error ? err.message : 'Unable to load dashboard settings.');
       } finally {
-        setLoading(false);
+        if (seq === requestSeq.current) setLoading(false);
       }
       return;
     }
@@ -384,24 +405,31 @@ export default function DashboardsClient({ initialTab }: { initialTab?: string }
       setLoading(false);
       return;
     }
-    setLoading(true);
+    if (!silent) setLoading(true);
     setError('');
     try {
       const resp = await requestJson<Record<string, unknown>>(`${pulse('applications', siteId, 'dashboards', tab)}?${queryParams}`);
-      setData(resp);
+      if (seq !== requestSeq.current) return;
+      setSectionData({ key: sectionKey, payload: resp });
     } catch (err) {
+      if (seq !== requestSeq.current) return;
       setError(err instanceof Error ? err.message : 'Unable to load dashboard data.');
     } finally {
-      setLoading(false);
+      if (seq === requestSeq.current) setLoading(false);
     }
-  }, [siteId, tab, queryParams]);
+  }, [siteId, tab, queryParams, sectionKey]);
 
   useEffect(() => {
     void loadSection();
+    return () => {
+      window.clearTimeout(eventTimer.current);
+    };
   }, [loadSection]);
 
-  usePulseEvents(siteId && tab !== 'settings' && tab !== 'reports' ? [siteId] : [], () => {
-    void loadSection();
+  usePulseEvents(siteId && tab !== 'settings' && tab !== 'reports' ? [siteId] : [], event => {
+    if (!event.name.startsWith('pulse.end_device.') && !event.name.startsWith('pulse.alarm.')) return;
+    window.clearTimeout(eventTimer.current);
+    eventTimer.current = window.setTimeout(() => void loadSection(true), 600);
   });
 
   async function saveSettings(event: FormEvent<HTMLFormElement>) {
@@ -442,12 +470,28 @@ export default function DashboardsClient({ initialTab }: { initialTab?: string }
   }
 
   const visibleFloors = useMemo(() => (buildingId ? scope.floors.filter(f => f.building_id === buildingId) : scope.floors), [scope.floors, buildingId]);
-  const visibleZones = useMemo(() => (floorId ? scope.zones.filter(z => z.floor_id === floorId) : scope.zones), [scope.zones, floorId]);
+  const visibleZones = useMemo(() => {
+    if (floorId) return scope.zones.filter(z => z.floor_id === floorId);
+    if (buildingId) {
+      const floorIds = new Set(visibleFloors.map(f => f.id));
+      return scope.zones.filter(z => z.floor_id != null && floorIds.has(z.floor_id));
+    }
+    return scope.zones;
+  }, [scope.zones, floorId, buildingId, visibleFloors]);
   const siteName = useMemo(() => sites.find(s => s.id === siteId)?.name ?? siteId ?? 'No site selected', [sites, siteId]);
 
+  const data = sectionData?.key === sectionKey ? sectionData.payload : null;
   const kpis = (data?.kpis ?? {}) as Record<string, KpiValue>;
   const trends = (data?.trends ?? {}) as Record<string, Point[]>;
   const thresholds = (data?.thresholds ?? {}) as DashboardSettings['thresholds'];
+  const overviewMetrics = ['temperature', 'humidity', 'co2', 'pm25', 'occupancy', 'power_w', 'lux', 'water_lpm'] as const;
+  const configuredOverviewMetrics = overviewMetrics.filter(
+    key => (kpis[key] && kpis[key].state !== 'not_configured') || (trends[key]?.length ?? 0) > 0,
+  );
+  const displayedOverviewMetrics = configuredOverviewMetrics.length ? configuredOverviewMetrics : overviewMetrics;
+  const unconfiguredOverviewMetrics = configuredOverviewMetrics.length
+    ? overviewMetrics.filter(key => !configuredOverviewMetrics.includes(key))
+    : [];
 
   return (
     <>
@@ -505,20 +549,30 @@ export default function DashboardsClient({ initialTab }: { initialTab?: string }
         <div className="card"><div className="empty-state">Loading analytics…</div></div>
       ) : tab === 'overview' && data ? (
         <div style={{ display: 'grid', gap: 24 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 16 }}>
-            {(['temperature', 'humidity', 'co2', 'pm25', 'occupancy', 'power_w', 'lux', 'water_lpm'] as const).map(key => {
-              const k = kpis[key];
-              return (
-                <div key={key} className="summary-card">
-                  <div className="label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <span>{metricLabel(key)}</span>
-                    {k?.status && <span className={statePill(k.status)}>{k.status}</span>}
+          <div>
+            <div className="dash-kpi-grid">
+              {displayedOverviewMetrics.map(key => {
+                const k = kpis[key];
+                const badge = k?.status || (k?.state === 'stale' ? 'stale' : null);
+                return (
+                  <div key={key} className="summary-card">
+                    <div className="label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                      <span>{metricLabel(key)}</span>
+                      {badge && <span className={statePill(badge)}>{badge}</span>}
+                    </div>
+                    <div className="value" style={k?.state === 'stale' ? { color: 'var(--text2)' } : undefined}>
+                      {formatKpi(k)}
+                    </div>
+                    <div className="hint">{formatDelta(k)}</div>
                   </div>
-                  <div className="value">{formatKpi(k)}</div>
-                  <div className="hint">{formatDelta(k)}</div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
+            {unconfiguredOverviewMetrics.length > 0 && (
+              <p className="muted" style={{ margin: '10px 0 0', fontSize: 12 }}>
+                No sensors reporting: {unconfiguredOverviewMetrics.map(metricLabel).join(', ')}.
+              </p>
+            )}
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: 24 }}>
@@ -563,11 +617,20 @@ export default function DashboardsClient({ initialTab }: { initialTab?: string }
         </div>
       ) : tab === 'energy' && data ? (
         <div style={{ display: 'grid', gap: 24 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 16 }}>
+          <div className="dash-kpi-grid">
             <div className="summary-card"><div className="label">Total energy</div><div className="value">{formatKpi(kpis.energy_kwh)}</div><div className="hint">{formatDelta(kpis.energy_kwh)}</div></div>
             <div className="summary-card"><div className="label">Estimated cost</div><div className="value">{formatKpi(kpis.cost)}</div><div className="hint">{formatDelta(kpis.cost)}</div></div>
             <div className="summary-card"><div className="label">Peak power</div><div className="value">{formatKpi(kpis.peak_power)}</div><div className="hint">{formatDelta(kpis.peak_power)}</div></div>
-            <div className="summary-card"><div className="label">Current power</div><div className="value">{formatKpi(kpis.current_power)}</div><div className="hint">{kpis.current_power?.state || ''}</div></div>
+            <div className="summary-card">
+              <div className="label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                <span>Current power</span>
+                {kpis.current_power?.state === 'stale' && <span className={statePill('stale')}>stale</span>}
+              </div>
+              <div className="value" style={kpis.current_power?.state === 'stale' ? { color: 'var(--text2)' } : undefined}>
+                {formatKpi(kpis.current_power)}
+              </div>
+              <div className="hint">{formatDelta(kpis.current_power)}</div>
+            </div>
             <div className="summary-card"><div className="label">Renewable share</div><div className="value">{formatKpi(kpis.renewable)}</div><div className="hint">{formatDelta(kpis.renewable)}</div></div>
           </div>
           <section className="card">
@@ -594,7 +657,7 @@ export default function DashboardsClient({ initialTab }: { initialTab?: string }
         </div>
       ) : tab === 'environment' && data ? (
         <div style={{ display: 'grid', gap: 24 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: 16 }}>
+          <div className="dash-kpi-grid">
             <div className="summary-card">
               <div className="label">Comfort score</div>
               <div className="value">{(data.comfort as { score: number | null })?.score ?? '—'}</div>
@@ -605,13 +668,22 @@ export default function DashboardsClient({ initialTab }: { initialTab?: string }
               <div className="value">{data.minutes_co2_above_warning != null ? `${data.minutes_co2_above_warning} min` : '—'}</div>
               <div className="hint">Threshold: {thresholds?.co2?.warn ?? 1000} ppm</div>
             </div>
-            {(['temperature', 'humidity', 'co2', 'pm25', 'lux'] as const).map(m => (
-              <div key={m} className="summary-card">
-                <div className="label">{metricLabel(m)}</div>
-                <div className="value">{formatKpi(kpis[m])}</div>
-                <div className="hint">{formatDelta(kpis[m])}</div>
-              </div>
-            ))}
+            {(['temperature', 'humidity', 'co2', 'pm25', 'lux'] as const).map(m => {
+              const k = kpis[m];
+              const badge = k?.status || (k?.state === 'stale' ? 'stale' : null);
+              return (
+                <div key={m} className="summary-card">
+                  <div className="label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                    <span>{metricLabel(m)}</span>
+                    {badge && <span className={statePill(badge)}>{badge}</span>}
+                  </div>
+                  <div className="value" style={k?.state === 'stale' ? { color: 'var(--text2)' } : undefined}>
+                    {formatKpi(k)}
+                  </div>
+                  <div className="hint">{formatDelta(k)}</div>
+                </div>
+              );
+            })}
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 24 }}>
             <section className="card">
@@ -661,8 +733,17 @@ export default function DashboardsClient({ initialTab }: { initialTab?: string }
         </div>
       ) : tab === 'occupancy' && data ? (
         <div style={{ display: 'grid', gap: 24 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: 16 }}>
-            <div className="summary-card"><div className="label">Current occupancy</div><div className="value">{formatKpi(kpis.current)}</div><div className="hint">{formatDelta(kpis.current)}</div></div>
+          <div className="dash-kpi-grid">
+            <div className="summary-card">
+              <div className="label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                <span>Current occupancy</span>
+                {kpis.current?.state === 'stale' && <span className={statePill('stale')}>stale</span>}
+              </div>
+              <div className="value" style={kpis.current?.state === 'stale' ? { color: 'var(--text2)' } : undefined}>
+                {formatKpi(kpis.current)}
+              </div>
+              <div className="hint">{formatDelta(kpis.current)}</div>
+            </div>
             <div className="summary-card"><div className="label">Peak occupancy</div><div className="value">{formatKpi(kpis.peak)}</div></div>
             <div className="summary-card"><div className="label">Period average</div><div className="value">{formatKpi(kpis.average)}</div></div>
             <div className="summary-card"><div className="label">Utilization</div><div className="value">{formatKpi(kpis.utilization)}</div><div className="hint">{formatDelta(kpis.utilization)}</div></div>
@@ -725,7 +806,7 @@ export default function DashboardsClient({ initialTab }: { initialTab?: string }
         </div>
       ) : tab === 'safety' && data ? (
         <div style={{ display: 'grid', gap: 24 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 16 }}>
+          <div className="dash-kpi-grid">
             {((data.cards as Array<{ key: string; label: string; state: string; value?: number; total?: number }>) || []).map(card => (
               <div key={card.key} className="summary-card">
                 <div className="label">{card.label}</div>
@@ -736,8 +817,8 @@ export default function DashboardsClient({ initialTab }: { initialTab?: string }
           </div>
           <section className="card">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-              <h2 style={{ margin: 0 }}>Recent alarms</h2>
-              <Link className="btn secondary" href="/admin/alarms">Open alarm center</Link>
+              <h2 style={{ margin: 0 }}>Recent alerts</h2>
+              <Link className="btn secondary" href="/admin/alarms">Open alert center</Link>
             </div>
             {((data.recent_alarms as Array<{ id: string; created_at: string; device_id: string; severity: string; alarm_message: string; resolved_at?: string | null }>) || []).length ? (
               <div className="table-wrap">
@@ -757,7 +838,7 @@ export default function DashboardsClient({ initialTab }: { initialTab?: string }
                 </table>
               </div>
             ) : (
-              <div className="empty-state">No alarms recorded for this site.</div>
+              <div className="empty-state">No alerts recorded for this site.</div>
             )}
           </section>
         </div>

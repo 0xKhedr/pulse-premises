@@ -23,13 +23,6 @@
 #error "Configure LMIC for EU868 and SX1276."
 #endif
 
-// Optional sensor hooks used by the solar main node, outside radio windows.
-#ifndef SBMS_BRIDGE_SENSOR_SETUP
-#define SBMS_BRIDGE_SENSOR_SETUP() ((void)0)
-#define SBMS_BRIDGE_SENSOR_LOOP() ((void)0)
-#define SBMS_BRIDGE_SENSOR_PACKET(payload, length, port) false
-#endif
-
 using OtaaCredentials = BleSetup::Credentials;
 static OtaaCredentials credentials = {{SBMS_JOIN_EUI_LSB_BYTES}, {SBMS_APP_KEY_BYTES}, {}};
 static const uint8_t euiMask[] = {SBMS_DEV_EUI_XOR_LSB_BYTES};
@@ -141,9 +134,18 @@ static void refreshGatewayScreen(bool force = false) {
     portENTER_CRITICAL(&sampleLock);
     rx = BleScreen::reception(samples, now);
     portEXIT_CRITICAL(&sampleLock);
-    const auto page = BleScreen::gateway(nickname, devEuiText, radioState,
-        scanner && scanner->isScanning(), completedTransmissions, scheduled,
-        nextSendAt, intervalSeconds, now, rx, !force && (now / 5000) % 2 != 0);
+    unsigned wired = 0;
+    char readings[2][11];
+    for (unsigned i = 0; i < 2; ++i) {
+        const char* status = probes[i].status(now);
+        if (status) snprintf(readings[i], sizeof(readings[i]), "%s", status);
+        else {
+            ++wired;
+            snprintf(readings[i], sizeof(readings[i]), "%.1f C", probes[i].value);
+        }
+    }
+    const auto page = BleScreen::gateway(nickname, radioState, scanner && scanner->isScanning(),
+                                         rx, wired, readings[0], readings[1]);
     BleScreen::draw(display, page);
     lastDrawAt = now;
 }
@@ -191,7 +193,7 @@ static void sendPacket(osjob_t*) {
     } else if (namePacket) {
         port = 10;
     } else {
-        bool local = localTelemetryDue && SBMS_BRIDGE_SENSOR_PACKET(payload, length, port);
+        bool local = localTelemetryDue && solarSensorPacket(payload, length, port);
         if (!local) {
             portENTER_CRITICAL(&sampleLock);
             const bool found = samples.next(payload, sendingSlot, millis());
@@ -199,7 +201,7 @@ static void sendPacket(osjob_t*) {
             if (found) {
                 port = BleRelay::DataPort; length = sizeof(payload);
                 sendingSequence = BleRelay::sequence(payload);
-            } else local = SBMS_BRIDGE_SENSOR_PACKET(payload, length, port);
+            } else local = solarSensorPacket(payload, length, port);
         }
         // Alternate local and child telemetry so neither starves the other.
         localTelemetryDue = !local;
@@ -213,6 +215,7 @@ static void sendPacket(osjob_t*) {
         scheduleSend();
         Serial.println(F("[TX] Queue rejected; sample retained for retry."));
     } else if (namePacket) nicknamePending = false;
+    else if (port == 1) Serial.printf("[TX] Wired temperatures queued on FPort 1 (%u channels)\n", unsigned(length / 4));
 }
 
 void onEvent(ev_t event) {
@@ -332,7 +335,7 @@ void setup() {
     setupPortal.identity = devEuiText;
     Serial.printf("[NAME] %s\n",nickname);
     showGatewayMessage("Double RST for setup");
-    if (setupPortal.requested(false)) {
+    if (setupPortal.requested(false, solarStartupWindow)) {
         if (!setupPortal.run(showGatewaySetup)) {
             showGatewayMessage("Wi-Fi setup failed"); while (true) delay(1000);
         }
@@ -350,7 +353,7 @@ void setup() {
     scanner->setScanCallbacks(&scanCallbacks,true);
     scanner->setActiveScan(false);
     scanner->setInterval(100); scanner->setWindow(80); scanner->setMaxResults(0);
-    SBMS_BRIDGE_SENSOR_SETUP();
+    Serial.println(F("[DS18B20] Live sampling enabled"));
     SPI.begin(5,19,27,18);
     if (!os_init_ex(&lmic_pins)) {
         Serial.println(F("SX1276 initialization failed")); showGatewayMessage("LoRa radio failed"); while (true) delay(1000);
@@ -365,7 +368,7 @@ void setup() {
 void loop() {
     os_runloop_once();
     if (LMIC.opmode & OP_TXRXPEND) return;
-    if (!os_queryTimeCriticalJobs(sec2osticks(2))) SBMS_BRIDGE_SENSOR_LOOP();
+    if (!os_queryTimeCriticalJobs(sec2osticks(2))) solarSensorLoop();
     serialConsole();
     if (configPending) {
         configPending = false;

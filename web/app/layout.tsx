@@ -11,11 +11,11 @@ import { CarbonThemeProvider } from '@/components/layout/theme-context';
 
 export const metadata: Metadata = {
   title: 'Pulse Premises',
-  description: 'Monitor buildings, connected devices, gateways and alarms.',
+  description: 'Monitor buildings, connected devices, gateways and alerts.',
   icons: { icon: '/static/icon.svg' },
 };
 
-const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem('pulse.carbon.theme');if(t!=='g100')t='white';var r=document.documentElement;r.dataset.theme=t;r.classList.add(t==='g100'?'cds--g100':'cds--white');r.style.colorScheme=t==='g100'?'dark':'light';}catch(e){}})();`;
+const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem('pulse.carbon.theme');if(t!=='g100')t='white';var r=document.documentElement;r.dataset.theme=t;r.classList.remove('cds--white','cds--g100');r.classList.add(t==='g100'?'cds--g100':'cds--white');r.style.colorScheme=t==='g100'?'dark':'light';}catch(e){}})();`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

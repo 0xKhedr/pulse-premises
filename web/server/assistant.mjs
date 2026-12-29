@@ -69,12 +69,13 @@ const GUIDE = [
   {
     id: 'page-alarms',
     page: '/admin/alarms',
-    title: 'Alarms',
-    keywords: ['alarm', 'alarms', 'alert', 'alerts', 'acknowledge', 'resolve', 'threshold', 'override', 'settings'],
-    body: 'View, filter, acknowledge and resolve active alarms in **Alarms** (`/admin/alarms`), and configure per-device threshold overrides in the **Settings** tab (`/admin/alarms?tab=settings`).',
+    title: 'Alerts & email notifications',
+    keywords: ['alarm', 'alarms', 'alert', 'alerts', 'acknowledge', 'resolve', 'threshold', 'override', 'settings', 'email', 'mail', 'smtp', 'recipients', 'template'],
+    body: 'View, filter, acknowledge, resolve, and mail alerts in **Alerts** (`/admin/alarms`), configure per-device threshold overrides in **Settings** (`/admin/alarms?tab=settings`), and manage recipients, templates, and test emails in **Email alerts** (`/admin/alarms?tab=email`).',
     actions: [
-      { type: 'navigate', label: 'Open Alarms', url: '/admin/alarms' },
-      { type: 'navigate', label: 'Alarm settings', url: '/admin/alarms?tab=settings' },
+      { type: 'navigate', label: 'Open Alerts', url: '/admin/alarms' },
+      { type: 'navigate', label: 'Alert settings', url: '/admin/alarms?tab=settings' },
+      { type: 'navigate', label: 'Email alerts', url: '/admin/alarms?tab=email' },
     ],
   },
   {
@@ -82,18 +83,17 @@ const GUIDE = [
     page: '/sensor-profile-manager',
     title: 'Sensor profiles',
     keywords: ['profile', 'profiles', 'decoder', 'formatter'],
-    body: 'Manage telemetry schemas, alarm rules and TTS payload formatters in **Sensor profiles** (`/sensor-profile-manager`).',
+    body: 'Manage telemetry schemas, alert rules and TTS payload formatters in **Sensor profiles** (`/sensor-profile-manager`).',
     actions: [{ type: 'navigate', label: 'Open Sensor profiles', url: '/sensor-profile-manager' }],
   },
   {
     id: 'page-audit',
     page: '/admin/audit-log',
-    title: 'Audit log & Provisioning',
-    keywords: ['audit', 'log', 'history', 'provision', 'provisioning', 'bulk', 'import', 'csv'],
-    body: 'Review administrative actions in **Audit log** (`/admin/audit-log`) and inspect provisioning options or bulk-import devices from CSV in **Provisioning** (`/admin/provision-options`).',
+    title: 'Audit log',
+    keywords: ['audit', 'log', 'history', 'events', 'csv'],
+    body: 'Review administrative actions and export event history as CSV in **Audit log** (`/admin/audit-log`).',
     actions: [
       { type: 'navigate', label: 'Open Audit log', url: '/admin/audit-log' },
-      { type: 'navigate', label: 'Open Provisioning', url: '/admin/provision-options' },
     ],
   },
 ];
@@ -111,10 +111,10 @@ const PAGE_ALIASES = [
   [['devices', 'device list'], '/device-capabilities-manager', 'Devices'],
   [['ble', 'bridges', 'intermediate gateways', 'trackers'], '/admin/ble-bridges', 'Intermediate gateways'],
   [['gateways', 'gateway monitor'], '/gateway-monitor', 'Gateways'],
-  [['alarm settings', 'overrides'], '/admin/alarms?tab=settings', 'Alarm settings'],
-  [['alarms', 'alerts'], '/admin/alarms', 'Alarms'],
+  [['email alerts', 'mail alerts', 'recipients', 'email template'], '/admin/alarms?tab=email', 'Email alerts'],
+  [['alert settings', 'alarm settings', 'overrides'], '/admin/alarms?tab=settings', 'Alert settings'],
+  [['alerts', 'alarms'], '/admin/alarms', 'Alerts'],
   [['profiles', 'sensor profiles'], '/sensor-profile-manager', 'Sensor profiles'],
-  [['provisioning', 'bulk import'], '/admin/provision-options', 'Provisioning'],
   [['audit log', 'audit'], '/admin/audit-log', 'Audit log'],
   [['overview', 'home'], '/admin', 'Overview'],
 ];
@@ -184,15 +184,15 @@ async function askOllama(question, contextText) {
 export function suggestionsFor(page = '') {
   const clean = String(page || '').split('?')[0];
   if (clean.startsWith('/dashboards')) {
-    return ['Average temperature today', 'Energy usage this week', 'Show active alarms', 'How do I set electricity tariff?'];
+    return ['Average temperature today', 'Energy usage this week', 'Show active alerts', 'How do I set electricity tariff?'];
   }
   if (clean.startsWith('/admin/ble-bridges')) {
     return ['Show indoor trackers', 'How does RSSI tracking work?', 'How many devices are offline?', 'Open Premises'];
   }
   if (clean.startsWith('/admin/alarms')) {
-    return ['Show active alarms', 'Acknowledge the latest alarm', 'Open Alarm settings', 'How many devices are offline?'];
+    return ['Show active alerts', 'Acknowledge the latest alert', 'Open Alert settings', 'How many devices are offline?'];
   }
-  return ['What can I do on this page?', 'Show active alarms', 'How many devices are offline?', 'Average temperature today'];
+  return ['What can I do on this page?', 'Show active alerts', 'How many devices are offline?', 'Average temperature today'];
 }
 
 export async function answerQuestion(context, { message, page = '', application_id: appId = null }) {
@@ -203,7 +203,7 @@ export async function answerQuestion(context, { message, page = '', application_
   if (/^(hi|hello|hey|good morning|good afternoon|help|what can you do)\b/.test(text)) {
     return {
       kind: 'help',
-      reply: 'Hello! I am the **Smart Building Assistant**. I can answer questions about the platform, query live sensor & alarm data for your selected site, and propose guided actions (always asking for confirmation first).',
+      reply: 'Hello! I am the **Smart Building Assistant**. I can answer questions about the platform, query live sensor & alert data for your selected site, and propose guided actions (always asking for confirmation first).',
       suggestions: suggestionsFor(page),
     };
   }
@@ -250,16 +250,16 @@ export async function answerQuestion(context, { message, page = '', application_
         [appId],
       );
       if (!open.length) {
-        return { kind: 'data', reply: `There are no open alarms to ${action} on site **${appId}**.`, suggestions: ['Show active alarms', 'Open Statistics'] };
+        return { kind: 'data', reply: `There are no open alerts to ${action} on site **${appId}**.`, suggestions: ['Show active alerts', 'Open Statistics'] };
       }
       const a = open[0];
       return {
         kind: 'action',
-        reply: `I found an open **${a.severity || 'warning'}** alarm on \`${a.device_id}\`: _${a.alarm_message}_.\n\nConfirm below to **${action}** it.`,
+        reply: `I found an open **${a.severity || 'warning'}** alert on \`${a.device_id}\`: _${a.alarm_message}_.\n\nConfirm below to **${action}** it.`,
         actions: [
           {
             type: 'api',
-            label: `${action === 'resolve' ? 'Resolve' : 'Acknowledge'} alarm on ${a.device_id}`,
+            label: `${action === 'resolve' ? 'Resolve' : 'Acknowledge'} alert on ${a.device_id}`,
             method: 'POST',
             url: `/api/v3/pulse/applications/${encodeURIComponent(appId)}/alarms/${encodeURIComponent(a.id)}/${action}`,
             body: {},
@@ -288,22 +288,22 @@ export async function answerQuestion(context, { message, page = '', application_
       };
     }
 
-    // Active alarms status
-    if (/(active|open|current|show|list).*(alarm|alert)/.test(text) || /^alarms?\??$/.test(text)) {
+    // Active alerts status
+    if (/(active|open|current|show|list).*(alarm|alert)/.test(text) || /^(alarms?|alerts?)\??$/.test(text)) {
       const open = await query(
         `SELECT device_id, severity, alarm_message, created_at FROM pulse.alarms
          WHERE application_id=$1 AND resolved_at IS NULL ORDER BY created_at DESC LIMIT 5`,
         [appId],
       );
       if (!open.length) {
-        return { kind: 'data', reply: `All clear — there are **0 active alarms** on site **${appId}**.`, actions: [{ type: 'navigate', label: 'Open Alarms', url: '/admin/alarms' }] };
+        return { kind: 'data', reply: `All clear — there are **0 active alerts** on site **${appId}**.`, actions: [{ type: 'navigate', label: 'Open Alerts', url: '/admin/alarms' }] };
       }
       const lines = open.map(a => `- \`${a.device_id}\` (**${a.severity || 'warning'}**): ${a.alarm_message}`);
       return {
         kind: 'data',
-        reply: `Found **${open.length}** active alarm(s) on **${appId}**:\n${lines.join('\n')}`,
-        actions: [{ type: 'navigate', label: 'Open Alarms', url: '/admin/alarms' }],
-        suggestions: ['Acknowledge the latest alarm', 'Resolve the latest alarm'],
+        reply: `Found **${open.length}** active alert(s) on **${appId}**:\n${lines.join('\n')}`,
+        actions: [{ type: 'navigate', label: 'Open Alerts', url: '/admin/alarms' }],
+        suggestions: ['Acknowledge the latest alert', 'Resolve the latest alert'],
       };
     }
 
@@ -410,7 +410,7 @@ export async function answerQuestion(context, { message, page = '', application_
 
   return {
     kind: 'fallback',
-    reply: 'I did not catch that yet. Try asking about live sensor metrics (temperature, CO₂, energy, occupancy), active alarms, indoor trackers, or how to use any page.',
+    reply: 'I did not catch that yet. Try asking about live sensor metrics (temperature, CO₂, energy, occupancy), active alerts, indoor trackers, or how to use any page.',
     suggestions: suggestionsFor(page),
   };
 }

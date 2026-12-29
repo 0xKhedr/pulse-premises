@@ -79,6 +79,7 @@ def main() -> int:
         # the network needs its own copy of the header rather than a shared one.
         # Each is gitignored.
         for sketch in (
+            "lilygo_cayenne_lpp_node",
             "miscellaneous/lilygo_cayenne_lpp_node",
             "temp_humid_lorawan_device",
             "ble_gateway",

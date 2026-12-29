@@ -176,7 +176,7 @@ export default function BleBridgesClient() {
       <PageHeader
         title="Intermediate gateways"
         count={state ? bridges.length : null}
-        description="LilyGO bridges that relay BLE sensors over LoRaWAN: BLE sensor → bridge → LoRaWAN gateway → Smart Building. Each sensor keeps its own readings, placement and alarms."
+        description="LilyGO bridges that relay BLE sensors over LoRaWAN: BLE sensor → bridge → LoRaWAN gateway → Smart Building. Each sensor keeps its own readings, placement and alerts."
         actions={
           <button type="button" disabled={busy} onClick={() => void load()}>
             <Icon name="refresh" />

@@ -132,7 +132,7 @@ export default function SensorProfileManagerClient() {
       <PageHeader
         title="Sensor profiles"
         count={loading ? null : profiles.length}
-        description="Telemetry schemas, alarm rules and payload decoders. Each device is assigned the profile that matches its firmware."
+        description="Telemetry schemas, alert rules and payload decoders. Each device is assigned the profile that matches its firmware."
         actions={
           <button type="button" className="primary" disabled={!profiles.length} onClick={() => openClone()}>
             <Icon name="plus" />

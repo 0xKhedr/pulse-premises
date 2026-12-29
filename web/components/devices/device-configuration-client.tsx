@@ -32,9 +32,12 @@ function decodeSendRate(frmPayload?: string): number | null {
 }
 
 export default function DeviceConfigurationClient({
-  deviceId, label,
-}: { deviceId: string; label?: string | null }) {
-  return deviceId.startsWith('ble-') ? <BleDownlinkPanel deviceId={deviceId} initialKind="interval" /> : <LorawanConfigurationClient deviceId={deviceId} label={label} />;
+  deviceId, label, transport,
+}: { deviceId: string; label?: string | null; transport?: string | null }) {
+  const isBle = transport ? transport.toLowerCase() === 'ble' : deviceId.startsWith('ble-');
+  return isBle
+    ? <BleDownlinkPanel deviceId={deviceId} deviceLabel={label || undefined} initialKind="interval" />
+    : <LorawanConfigurationClient deviceId={deviceId} label={label} />;
 }
 
 function LorawanConfigurationClient({

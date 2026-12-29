@@ -20,6 +20,7 @@ type DownlinkTarget = {
 
 export type DeviceDownlinkPanelProps = {
   selectedDeviceId?: string;
+  transport?: string | null;
   /** Optional list of devices for bulk command sending (only LoRaWAN targets are sent; unsupported are listed). */
   bulkDevices?: Array<{ device_id: string; label?: string | null; transport?: string | null }>;
   focusTrigger?: number;
@@ -48,7 +49,10 @@ function encodePayload(payload: string, encoding: 'text' | 'hex' | 'base64'): Ui
 }
 
 export default function DeviceDownlinkPanel(props: DeviceDownlinkPanelProps) {
-  if (!props.bulkDevices?.length && props.selectedDeviceId?.startsWith('ble-')) {
+  const isBle = props.transport
+    ? props.transport.toLowerCase() === 'ble'
+    : Boolean(props.selectedDeviceId?.startsWith('ble-'));
+  if (!props.bulkDevices?.length && props.selectedDeviceId && isBle) {
     return <BleDownlinkPanel deviceId={props.selectedDeviceId} />;
   }
   return <LorawanDownlinkPanel {...props} />;
@@ -74,11 +78,11 @@ function LorawanDownlinkPanel({ selectedDeviceId, bulkDevices, focusTrigger, emb
 
   const isBulk = Boolean(bulkDevices && bulkDevices.length > 0);
   const bulkSupported = useMemo(
-    () => (bulkDevices ?? []).filter(d => (d.transport || 'lorawan').toLowerCase() !== 'ble' && !d.device_id.startsWith('ble-')),
+    () => (bulkDevices ?? []).filter(d => (d.transport ? d.transport.toLowerCase() !== 'ble' : !d.device_id.startsWith('ble-'))),
     [bulkDevices],
   );
   const bulkUnsupported = useMemo(
-    () => (bulkDevices ?? []).filter(d => (d.transport || '').toLowerCase() === 'ble' || d.device_id.startsWith('ble-')),
+    () => (bulkDevices ?? []).filter(d => (d.transport ? d.transport.toLowerCase() === 'ble' : d.device_id.startsWith('ble-'))),
     [bulkDevices],
   );
 
