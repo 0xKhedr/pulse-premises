@@ -75,12 +75,6 @@ struct SolarProbe {
                 fail("85? Reset");
                 return;
             }
-            // 0x0550 is also the power-on register value, with a valid CRC.
-            // Trust an exact 85 C only in a continuous run near that temperature.
-            if (raw == 0x0550 && (status(millis()) || fabsf(value - 85.0f) > 2.0f)) {
-                fail("85? Reset");
-                return;
-            }
             if (fault || attempt)
                 Serial.printf("[DS18B20] GPIO%u %.2f C (read %u)\n", pin, sample, attempt + 1);
             value = sample;

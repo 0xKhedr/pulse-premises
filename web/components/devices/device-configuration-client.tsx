@@ -32,20 +32,24 @@ function decodeSendRate(frmPayload?: string): number | null {
 }
 
 export default function DeviceConfigurationClient({
-  deviceId, label, transport,
-}: { deviceId: string; label?: string | null; transport?: string | null }) {
+  deviceId, label, transport, bridge, reportedSeconds,
+}: { deviceId: string; label?: string | null; transport?: string | null; bridge?: boolean; reportedSeconds?: number }) {
   const isBle = transport ? transport.toLowerCase() === 'ble' : deviceId.startsWith('ble-');
   return isBle
     ? <BleDownlinkPanel deviceId={deviceId} deviceLabel={label || undefined} initialKind="interval" />
-    : <LorawanConfigurationClient deviceId={deviceId} label={label} />;
+    : <LorawanConfigurationClient deviceId={deviceId} label={label} bridge={bridge} reportedSeconds={reportedSeconds} />;
 }
 
 function LorawanConfigurationClient({
   deviceId,
   label,
+  bridge,
+  reportedSeconds,
 }: {
   deviceId: string;
   label?: string | null;
+  bridge?: boolean;
+  reportedSeconds?: number;
 }) {
   const { siteId } = useSite();
   const [interval, setIntervalValue] = useState('30');
@@ -75,8 +79,8 @@ function LorawanConfigurationClient({
         setIntervalValue(String(latest));
         setLastQueuedText(`Queued in TTS: ${latest} seconds. Receipt and application are not confirmed.`);
       } else {
-        setIntervalValue('30');
-        setLastQueuedText("No send-rate change is currently queued in TTS. The device's active value is unknown.");
+        setIntervalValue(String(reportedSeconds ?? (bridge ? 60 : 30)));
+        setLastQueuedText('No send-rate change is currently queued in TTS.');
       }
       setMessage('Ready to queue a send-rate change.');
     } catch (err) {
@@ -85,7 +89,7 @@ function LorawanConfigurationClient({
     } finally {
       setBusy(false);
     }
-  }, [siteId, deviceId]);
+  }, [siteId, deviceId, bridge, reportedSeconds]);
 
   useEffect(() => {
     void load();
@@ -153,10 +157,10 @@ function LorawanConfigurationClient({
         aria-busy={busy}
       >
         <h2 id="sendRateTitle">Send rate</h2>
-        <p>Choose how long the device waits between uplinks. This also controls sensor retry timing.</p>
-        <p className="muted">
-          Requires the updated environment_lpp_node firmware. The setting is saved on the device and survives restarts.
-        </p>
+        {bridge ? <>
+          <p>Set how often the main node forwards its readings. Set each BLE sensor’s sampling interval on its own Configuration tab.</p>
+          <p><strong>Last reported interval</strong> {reportedSeconds ? reportedSeconds + ' seconds' : 'Awaiting a report from the bridge'}</p>
+        </> : <p>Choose how long the device waits between uplinks. Compatible firmware saves the setting across restarts.</p>}
         <p data-last-queued style={{ padding: 16, background: 'var(--gray-10)', borderRadius: 8 }}>
           {lastQueuedText}
         </p>
@@ -179,7 +183,7 @@ function LorawanConfigurationClient({
             />
           </label>
           <p id="intervalHelp" className="muted">
-            30–86,400 seconds (24 hours). Firmware default: 30 seconds. Longer intervals also mean a longer wait for future
+            30–86,400 seconds (24 hours). Longer intervals also mean a longer wait for future
             configuration changes.
           </p>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginTop: 24 }}>
@@ -196,8 +200,7 @@ function LorawanConfigurationClient({
         </p>
         <p className="muted">
           Class A delivery waits for a receive window after the next uplink at the existing send rate. Keep the device powered
-          and sending. Queued does not confirm receipt or application; the device&apos;s active value is not reported to this
-          page. Radio duty-cycle limits can extend the interval.
+          and sending. A queued change still needs device confirmation. Radio duty-cycle limits can extend the interval.
         </p>
       </section>
     </>

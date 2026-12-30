@@ -50,6 +50,11 @@ inline Page gateway(const char* name, const char* radio, bool scanning,
                  BleRelay::pitch(rx.frame) / 10.0, BleRelay::roll(rx.frame) / 10.0);
     } else if (rx.frame[0] == BleRelay::TrackerVersion) {
         snprintf(page.rows[4], 22, "Tracker %ddBm", rx.rssi);
+    } else if (rx.frame[0] == BleRelay::MeterUnreadableVersion) {
+        snprintf(page.rows[4], 22, "Meter unreadable");
+    } else if (rx.frame[0] == BleRelay::MeterVersion || rx.frame[0] == BleRelay::MeterCandidateVersion) {
+        snprintf(page.rows[4], 22, "Meter%s %.2f", rx.frame[0] == BleRelay::MeterVersion ? "" : "?",
+                 BleRelay::meterValue100(rx.frame) / 100.0);
     } else {
         const int16_t temperature = int16_t((uint16_t(rx.frame[13]) << 8) | rx.frame[14]);
         snprintf(page.rows[4], 22, "T:%.1fC RH:%.1f%%", temperature / 10.0, rx.frame[15] / 2.0);

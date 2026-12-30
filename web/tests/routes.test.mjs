@@ -16,6 +16,7 @@ const expectedAppPages = [
   'app/dashboards/page.tsx',
   'app/device-capabilities-manager/page.tsx',
   'app/gateway-monitor/page.tsx',
+  'app/operations/page.tsx',
   'app/premises/page.tsx',
   'app/sensor-profile-editor/page.tsx',
   'app/sensor-profile-editor/advanced/page.tsx',

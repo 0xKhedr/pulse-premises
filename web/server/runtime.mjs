@@ -1,4 +1,5 @@
 import { offlineWatchdog } from './alarms.mjs';
+import { runOperations } from './operations.mjs';
 import { ready } from './db.mjs';
 import { closeEnrollment } from './enrollment.mjs';
 
@@ -23,6 +24,7 @@ export function startRuntime() {
     void execute();
   }
   repeat(offlineWatchdog, 30000);
+  repeat(runOperations, 30000);
 }
 
 export function stopRuntime() {

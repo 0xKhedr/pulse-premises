@@ -1,8 +1,8 @@
 #pragma once
 /* BLE environment advertisements -> LoRaWAN Class A, TTGO LoRa32 V2.1.
  * NimBLE-Arduino 2.5.x; MCCI LMIC EU868/SX1276. OLED status + Wi-Fi setup.
- * One latest sample per sensor, max 32 sensors, one uplink per configured
- * interval (default 60s). LMIC retains normal duty-cycle enforcement/ADR.
+ * One latest sample per sensor, up to 32. Drain every cycle in bounded
+ * batches. LMIC retains normal duty-cycle enforcement and ADR.
  */
 #include <Arduino.h>
 #include <NimBLEDevice.h>
@@ -16,6 +16,7 @@
 #include "BleScreen.h"
 #include "BleSetup.h"
 #include "BleAuth.h"
+#include "RelayBatch.h"
 #include "SendRateConfig.h"
 #include "lorawan_credentials.h"
 
@@ -35,16 +36,18 @@ const lmic_pinmap lmic_pins = {.nss=18,.rxtx=LMIC_UNUSED_PIN,.rst=23,.dio={26,33
 static BleRelay::Queue samples;
 static portMUX_TYPE sampleLock = portMUX_INITIALIZER_UNLOCKED;
 static NimBLEScan* scanner = nullptr;
-static osjob_t sendJob;
-static bool joined = false, txActive = false, scheduled = false, nicknamePending = true;
-static uint32_t nextSendAt = 0, intervalSeconds = 60;
+static bool joined = false, txActive = false, nicknamePending = true;
+static bool draining = true, sendingData = false, sendingName = false;
+static uint32_t intervalSeconds = 60, retryAt = 0;
+static bool retryPending = false;
+static RelayBatch::Clock reportClock;
+static RelayBatch::Batch batch;
+static_assert(MAX_LEN_FRAME >= 64, "Requires 64-byte LoRaWAN frames");
 static uint16_t sinceNickname = 0;
 static char nickname[49] = "";
-static size_t sendingSlot = BleRelay::Slots;
-static uint64_t sendingSequence = 0;
-static bool localTelemetryDue = true;
 static uint8_t pendingConfig[6];
 static bool configPending = false;
+static bool reportInterval = true, sendingInterval = false;
 static BleSetup::Portal setupPortal(true);
 static Adafruit_SSD1306 display(128, 64, &Wire, -1);
 static bool oledReady = false;
@@ -97,7 +100,9 @@ static void processControl() {
     if (received) {
         BleControl::Queue candidate=commands;
         if (candidate.acknowledge(ack) && saveCommands(candidate)) {
-            commands=candidate;Serial.println(F("[BLE CONTROL] Sensor applied command; acknowledgement queued."));
+            commands=candidate;
+            draining = true;
+            Serial.println(F("[BLE CONTROL] Sensor applied command; acknowledgement queued."));
         }
     }
     if (controlSavePending && saveCommands(commands)) controlSavePending=false;
@@ -170,52 +175,76 @@ class SensorScan : public NimBLEScanCallbacks {
 };
 static SensorScan scanCallbacks;
 
-static void scheduleSend() { scheduled = true; nextSendAt = millis() + intervalSeconds * 1000UL; }
+static void retryPacket() {
+    txActive = false;
+    retryAt = millis() + 1000;
+    retryPending = true;
+    radioState = "TX RETRY";
+}
 
-static void sendPacket(osjob_t*) {
-    if (!LMIC_queryTxReady()) {
-        os_setTimedCallback(&sendJob, os_getTime() + sec2osticks(1), sendPacket);
-        return;
+static void sendPacket() {
+    const uint32_t now = millis();
+    if (txActive || (retryPending && int32_t(now - retryAt) < 0) || !LMIC_queryTxReady()) return;
+    retryPending = false;
+    bool heartbeat = false;
+    if (!draining) {
+        if (!reportClock.take(now)) return;
+        portENTER_CRITICAL(&sampleLock);
+        batch.capture(samples, millis());
+        portEXIT_CRITICAL(&sampleLock);
+        uint8_t localPort = 1;
+        batch.localBytes = 0;
+        solarSensorPacket(batch.local, batch.localBytes, localPort);
+        heartbeat = !batch.pending();
+        draining = true;
     }
-    if (scanner) scanner->stop();
+
+    uint8_t payload[MAX_LEN_FRAME] = {};
+    size_t length = 0;
+    uint8_t port = 0;
+    sendingControl = BleControl::Slots;
+    sendingData = sendingName = sendingInterval = false;
+    if (batch.pending()) {
+        length = batch.pack(payload, RelayBatch::capacity(LMIC.datarate, MAX_LEN_FRAME), port, millis());
+        sendingData = length != 0;
+    }
+    // Name and control messages never displace a cycle's sensor readings.
+    if (!length) {
+        if (commands.nextAck(payload, sendingControl)) {
+            port = BleControl::AckPort;
+            length = BleControl::FrameSize;
+            sendingControlSequence = BleControl::sequence(payload);
+        } else if (nicknamePending) {
+            sendingName = true;
+            port = 10;
+            length = strlen(nickname);
+            memcpy(payload, nickname, length);
+        } else if (reportInterval) {
+            sendingInterval = true;
+            port = SendRateConfig::Port;
+            length = 6;
+            payload[0] = payload[1] = 1;
+            for (unsigned i = 0; i < 4; ++i) payload[5 - i] = uint8_t(intervalSeconds >> (8 * i));
+        } else if (heartbeat) {
+            port = BleRelay::HeartbeatPort;
+            payload[0] = BleRelay::Version;
+            length = 1;
+        } else {
+            draining = false;
+            return;
+        }
+    }
+    // Keep BLE reception running even while LMIC waits for legal airtime.
     if (controlAdvertiser) controlAdvertiser->stop();
     txActive = true;
-    sendingSlot = BleRelay::Slots;
-    sendingControl = BleControl::Slots;
-    uint8_t payload[BleRelay::RelaySize] = {BleRelay::Version};
-    size_t length = 1;
-    uint8_t port = BleRelay::HeartbeatPort;
-    const bool hasAck=commands.nextAck(payload,sendingControl);
-    bool namePacket = nicknamePending && !hasAck;
-    if (hasAck) {
-        port=BleControl::AckPort;length=BleControl::FrameSize;
-        sendingControlSequence=BleControl::sequence(payload);
-    } else if (namePacket) {
-        port = 10;
-    } else {
-        bool local = localTelemetryDue && solarSensorPacket(payload, length, port);
-        if (!local) {
-            portENTER_CRITICAL(&sampleLock);
-            const bool found = samples.next(payload, sendingSlot, millis());
-            portEXIT_CRITICAL(&sampleLock);
-            if (found) {
-                port = BleRelay::DataPort; length = sizeof(payload);
-                sendingSequence = BleRelay::sequence(payload);
-            } else local = solarSensorPacket(payload, length, port);
-        }
-        // Alternate local and child telemetry so neither starves the other.
-        localTelemetryDue = !local;
-    }
-    const int result = namePacket
-        ? LMIC_setTxData2(port, reinterpret_cast<uint8_t*>(nickname), strlen(nickname), 0)
-        : LMIC_setTxData2(port, payload, length, 0);
+    const int result = LMIC_setTxData2_strict(port, payload, length, 0);
     if (result != LMIC_ERROR_SUCCESS) {
-        txActive = false;
-        sendingSlot = BleRelay::Slots;
-        scheduleSend();
-        Serial.println(F("[TX] Queue rejected; sample retained for retry."));
-    } else if (namePacket) nicknamePending = false;
-    else if (port == 1) Serial.printf("[TX] Wired temperatures queued on FPort 1 (%u channels)\n", unsigned(length / 4));
+        retryPacket();
+        Serial.println(F("[TX] Queue rejected; retaining batch for retry."));
+    } else if (sendingData) {
+        Serial.printf("[TX] FPort %u: %u probes, %u BLE, %u bytes\n", port,
+                      unsigned(batch.localBytes / 4), unsigned(batch.inFlight), unsigned(length));
+    }
 }
 
 void onEvent(ev_t event) {
@@ -228,12 +257,17 @@ void onEvent(ev_t event) {
             Serial.println(F("[LORA] Joined; approve this device as an intermediate bridge in SBMS."));
             break;
         case EV_TXCOMPLETE:
+            if (LMIC.txrxFlags & TXRX_LENERR) { retryPacket(); break; }
+            if (!reportClock.period) reportClock.reset(millis(), intervalSeconds);
             ++completedTransmissions;
             radioState = "JOINED";
-            portENTER_CRITICAL(&sampleLock);
-            samples.sent(sendingSlot, sendingSequence);
-            portEXIT_CRITICAL(&sampleLock);
-            sendingSlot = BleRelay::Slots;
+            if (sendingData) {
+                portENTER_CRITICAL(&sampleLock);
+                batch.complete(samples);
+                portEXIT_CRITICAL(&sampleLock);
+            }
+            if (sendingName) nicknamePending = false;
+            if (sendingInterval) reportInterval = false;
             if (sendingControl<BleControl::Slots) {
                 commands.sent(sendingControl,sendingControlSequence);controlSavePending=true;
             }
@@ -253,14 +287,9 @@ void onEvent(ev_t event) {
                 pendingControlLength=LMIC.dataLen;
             }
             if (++sinceNickname >= 60) { sinceNickname = 0; nicknamePending = true; }
-            scheduleSend();
             break;
         case EV_TXCANCELED:
-            radioState = "TX RETRY";
-            txActive = false;
-            sendingSlot = BleRelay::Slots;
-            nicknamePending = true;
-            scheduleSend();
+            retryPacket();
             break;
         case EV_JOINING:
             joined = false;
@@ -362,7 +391,7 @@ void setup() {
     LMIC_setClockError(MAX_CLOCK_ERROR * 10 / 100);
     radioState = "JOINING";
     refreshGatewayScreen(true);
-    sendPacket(&sendJob);
+    sendPacket();
 }
 
 void loop() {
@@ -373,19 +402,21 @@ void loop() {
     if (configPending) {
         configPending = false;
         uint32_t seconds;
-        if (SendRateConfig::decode(SendRateConfig::Port,pendingConfig,sizeof(pendingConfig),seconds) && seconds != intervalSeconds) {
+        if (SendRateConfig::decode(SendRateConfig::Port,pendingConfig,sizeof(pendingConfig),seconds)) {
+            // Report the actual setting, including after a failed NVS write.
+            reportInterval = true;
             Preferences prefs;
-            if (prefs.begin("sbms",false)) {
-                if (prefs.putUInt("bridge_interval",seconds) == sizeof(seconds)) { intervalSeconds=seconds; scheduleSend(); }
+            if (seconds != intervalSeconds && prefs.begin("sbms",false)) {
+                if (prefs.putUInt("bridge_interval",seconds) == sizeof(seconds)) {
+                    intervalSeconds = seconds;
+                    reportClock.reset(millis(), seconds);
+                }
                 prefs.end();
             }
         }
     }
     if (joined && !txActive && !scanner->isScanning()) scanner->start(0);
     if (joined && !txActive) processControl();
-    if (scheduled && int32_t(millis()-nextSendAt) >= 0) {
-        scheduled = false;
-        sendPacket(&sendJob);
-    }
+    sendPacket();
     refreshGatewayScreen();
 }

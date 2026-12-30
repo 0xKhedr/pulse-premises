@@ -175,6 +175,7 @@ async function removeEntity(table, row) {
   const column = `${SINGULAR[table]}_id`;
   const devices = await query(`UPDATE pulse.end_devices SET ${clear.map(c => `${c}=NULL`).join(',')}, updated_at=now() WHERE ${column}=$1 OR asset_id = ANY($2) RETURNING device_id`, [row.id, ids.assets]);
   if (['buildings', 'floors'].includes(table)) await query(`UPDATE pulse.gateways SET building_id=NULL, floor_id=NULL, x=NULL, y=NULL, updated_at=now() WHERE ${column}=$1`, [row.id]);
+  await query('DELETE FROM pulse.asset_schedules WHERE asset_id = ANY($1)', [ids.assets]);
   await query('DELETE FROM pulse.assets WHERE id = ANY($1)', [ids.assets]);
   await query('DELETE FROM pulse.zones WHERE id = ANY($1)', [ids.zones]);
   const pictures = (await query('DELETE FROM pulse.floors WHERE id = ANY($1) RETURNING picture_id', [ids.floors])).map(r => r.picture_id).filter(Boolean);

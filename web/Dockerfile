@@ -14,6 +14,7 @@ COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/public ./public
 COPY --from=build /app/server ./server
 COPY --from=build --chown=node:node /app/.next ./.next
+RUN chmod a+r package.json server.mjs next.config.mjs && chmod -R a+rX server public
 USER node
 EXPOSE 8000
 CMD ["node", "server.mjs"]

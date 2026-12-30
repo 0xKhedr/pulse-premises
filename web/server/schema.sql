@@ -458,3 +458,22 @@ CREATE TABLE IF NOT EXISTS pulse.ble_downlinks (
   error character varying
 );
 CREATE UNIQUE INDEX IF NOT EXISTS ble_downlink_device_index ON pulse.ble_downlinks (application_id,device_id);
+
+ALTER TABLE pulse.end_devices ADD COLUMN IF NOT EXISTS scheduled_interval integer;
+CREATE TABLE IF NOT EXISTS pulse.asset_schedules (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  asset_id uuid UNIQUE NOT NULL,
+  application_id varchar(36) NOT NULL,
+  session_id uuid NOT NULL,
+  enabled boolean NOT NULL,
+  restoring boolean NOT NULL DEFAULT false,
+  day_start varchar(5) NOT NULL,
+  night_start varchar(5) NOT NULL,
+  day_seconds integer NOT NULL CHECK (day_seconds BETWEEN 30 AND 86400),
+  night_seconds integer NOT NULL CHECK (night_seconds BETWEEN 30 AND 86400),
+  phase text,
+  results jsonb NOT NULL DEFAULT '{}',
+  error text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);

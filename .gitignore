@@ -62,3 +62,7 @@ web/uploads/
 
 # Local firmware handoff archives may contain deployment credentials.
 /firmware/solar_device/*.zip
+/firmware/editing/*.zip
+/firmware/editing/**/build/
+/firmware/editing/originals/
+**/camera_wifi.private.h

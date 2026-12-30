@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SKETCHES = (
     "ble_gateway", "temp_humid_ble_device", "xiao_nrf52840_tracker",
     "solar_device/main_node_ble", "solar_device/tilt_angle_ble",
+    "solar_device/CameraWebServer2",
 )
 
 

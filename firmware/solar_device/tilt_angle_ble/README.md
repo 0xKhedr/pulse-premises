@@ -18,7 +18,7 @@ directory containing the sketch folder:
 arduino-cli compile --fqbn esp32:esp32:esp32 tilt_angle_ble
 ```
 
-ESP32 compilation and physical BLE/LoRaWAN operation have not been verified.
+Built for ESP32 Dev Module. Verify operation on the installed board.
 
 ## Wiring
 
@@ -57,5 +57,7 @@ and the Pulse server's `BLE_RELAY_KEY`.
 
 Pulse must include support for `B3` tilt frames. Sample counters persist in
 reserved NVS blocks; after deliberately erasing/restoring NVS, remove and
-re-enroll this BLE identity in Pulse. BLE interval/message downlinks are
-not implemented by this sketch.
+re-enroll this BLE identity in Pulse. In Configuration, set the sampling
+interval to 30–86,400 seconds. Until configured, it samples once a second.
+Settings survive reboot. Pulse shows confirmation after the bridge relays
+the signed acknowledgment. Messages print on Serial at 115200 baud.

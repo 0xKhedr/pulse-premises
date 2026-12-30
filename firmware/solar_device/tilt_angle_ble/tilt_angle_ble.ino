@@ -4,6 +4,8 @@
 #include <esp_mac.h>
 #include <math.h>
 #include "BleAuth.h"
+#include "PulseControl.h"
+static PulseControl control;
 
 #define I2C_SDA  21
 #define I2C_SCL  22
@@ -59,7 +61,6 @@ bool readMPU6050Raw(int16_t &ax, int16_t &ay, int16_t &az) {
 // B3 tilt sample: stable identity, monotonic counter, two signed 12-bit angles,
 // and the same HMAC used by the existing Pulse BLE relay protocol.
 bool updateTiltAdvertising(float pitch, float roll) {
-  pAdvertising->stop();
   if (!isfinite(pitch) || !isfinite(roll) || fabsf(pitch) > 180 || fabsf(roll) > 180) return false;
   uint64_t counter;
   if (!reserveSequence(counter)) return false;
@@ -69,10 +70,7 @@ bool updateTiltAdvertising(float pitch, float roll) {
   uint8_t manufacturer[BleRelay::FrameSize + 2] = {0xFF, 0xFF};
   BleRelay::tiltBody(manufacturer + 2, sensorIdentity, counter, pitch10, roll10);
   if (!BleRelay::sign(manufacturer + 2)) return false;
-  NimBLEAdvertisementData data;
-  data.setFlags(0x06);
-  data.setManufacturerData(manufacturer, sizeof(manufacturer));
-  return pAdvertising->setAdvertisementData(data) && pAdvertising->start();
+  return control.publish(manufacturer + 2);
 }
 
 void setup() {
@@ -105,6 +103,7 @@ void setup() {
   pAdvertising->enableScanResponse(false);
   pAdvertising->setMinInterval(160);
   pAdvertising->setMaxInterval(240);
+  if (!control.begin(pAdvertising, sensorIdentity)) Serial.println("[Pulse] Control unavailable");
 
   Serial.println("BLE advertising initialized.");
   Serial.print("Device name: ");
@@ -113,15 +112,17 @@ void setup() {
 }
 
 void loop() {
-  if (millis() - lastSendTime < SEND_INTERVAL) return;
-  lastSendTime = millis();
+  const uint32_t period = control.poll(SEND_INTERVAL);
+  const uint32_t elapsed = millis() - lastSendTime;
+  if (lastSendTime && elapsed < period) { delay(5); return; }
+  lastSendTime = lastSendTime ? lastSendTime + (elapsed / period) * period : millis();
 
   int16_t ax = 0;
   int16_t ay = 0;
   int16_t az = 0;
 
   if (!readMPU6050Raw(ax, ay, az)) {
-    pAdvertising->stop();
+    control.clearSample();
     Serial.println("MPU6050 reading ERROR!");
     return;
   }

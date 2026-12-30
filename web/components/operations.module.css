@@ -1,0 +1,21 @@
+.layout { display: grid; grid-template-columns: minmax(210px, 1fr) minmax(0, 3fr); gap: 20px; max-width: 1140px; align-items: start; }
+.detail { display: grid; gap: 20px; min-width: 0; }
+.panel { background: var(--layer); border: 1px solid var(--line); padding: 20px; display: grid; gap: 16px; min-width: 0; }
+.panel h2, .panel p { margin: 0; }
+.panel p, .row span, .panel small { font-size: 13px; line-height: 1.5; color: var(--text2); }
+.row, .scale { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.panel .asset { display: grid; background: var(--layer2); text-align: left; justify-content: stretch; height: auto; padding: 12px; gap: 4px; border-inline-start: 3px solid transparent; color: var(--text); overflow-wrap: anywhere; }
+.panel .asset[aria-pressed=true] { border-inline-start-color: var(--link); background: var(--layer-hover); }
+.panel .asset:hover { background: var(--layer-hover); }
+.track { margin-top: 8px; position: relative; height: 16px; }
+.track i, .track b { position: absolute; height: 100%; }
+.track b { top: -5px; height: 26px; width: 2px; background: var(--text); outline: 1px solid var(--layer); }
+.track i, .day { background: #ffb836; }
+.track, .night { background: #4258ae; }
+.scale { margin-top: -8px; color: var(--text2); font-size: 12px; font-variant-numeric: tabular-nums; }
+.periods { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit,minmax(min(100%,210px),1fr)); }
+.periods fieldset { padding: 14px; margin: 0; border: 1px solid var(--border-strong); min-width: 0; display: grid; gap: 10px; }
+.periods legend { padding: 0 6px; font-weight: 600; }
+.periods legend i { display: inline-block; width: 10px; height: 10px; margin-right: 8px; }
+.periods input { width: 100%; }
+@media (max-width: 780px) { .layout { grid-template-columns: minmax(0,1fr); } .panel { padding: 14px; } }

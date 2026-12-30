@@ -126,6 +126,29 @@ test('BLE tilt firmware vector decodes signed degrees without environmental read
   assert.throws(() => decodeBleSample(raw.toString('base64')), ApiError);
 });
 
+test('solar bridge readings keep both probes distinct without changing humidity sensors', async () => {
+  const { bridgeTemperatures, normalizeTelemetry } = await import('../server/uplinks.mjs');
+  const { endDeviceMessage } = await import('../server/end-devices.mjs');
+  const profile = { profile_code: 'CAYENNE_LPP_V1', fields: ['temperature', 'humidity'].map(field_key =>
+    ({ field_key, data_type: 'number', visible_floor: true, visible_dashboard: true })) };
+  const readings = (telemetry, role = 'ble_bridge') => endDeviceMessage({ role, telemetry },
+    { profile, surface: 'floor' }).display_telemetry;
+  const decode = bytes => bridgeTemperatures(Buffer.from(bytes).toString('base64'));
+  const both = normalizeTelemetry(profile, decode([2, 103, 255, 211, 1, 103, 0, 196]), true);
+  assert.equal(both.temperature, 19.6);
+  assert.deepEqual(readings(both).map(f => [f.label, f.value, f.unit]), [
+    ['Ambient temperature', 19.6, '°C'], ['Surface temperature', -4.5, '°C'],
+  ]);
+  const panel = normalizeTelemetry(profile, decode([2, 103, 0, 0]), true);
+  assert.equal(pickMetric(panel, 'temperature'), null);
+  assert.equal(readings(panel)[1].value, 0);
+  assert.equal(decode([1, 103, 0, 184, 2, 104, 110]), null);
+  const environment = normalizeTelemetry(profile, { temperature_1: 18.4, relative_humidity_2: 110 / 2 }, true);
+  for (const role of ['ble_bridge', 'sensor']) {
+    assert.deepEqual(readings(environment, role).map(f => f.value), [18.4, 55]);
+  }
+});
+
 test('bridge formatter keeps solar temperatures separate from relayed tilt telemetry', async () => {
   const source = await readFile(new URL('../../firmware/solar_device/main_node_ble/ttn_uplink_formatter.js', import.meta.url), 'utf8');
   const context = {};

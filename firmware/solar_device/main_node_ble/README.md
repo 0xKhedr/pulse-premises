@@ -27,7 +27,7 @@ this folder, a CLI build is:
 arduino-cli compile --fqbn esp32:esp32:ttgo-lora32:Revision=TTGO_LoRa32_v21new main_node_ble
 ```
 
-ESP32 compilation and physical BLE/LoRaWAN operation have not been verified.
+Built with ESP32 core 3.3.11. Verify radio operation on the installed boards.
 
 ## Wiring
 
@@ -114,7 +114,22 @@ the tilt node and the Pulse server's `BLE_RELAY_KEY`.
    The child needs no TTN registration. Place it in the intended premises
    and verify its `pitch`, `roll`, `ble_rssi` and `bridge_device_id`.
 
-When both are available, local temperatures and BLE child samples alternate
-at the configured uplink interval, subject to LMIC duty-cycle enforcement.
-Only the latest child sample is retained; samples expire after five minutes.
-The main node uses LoRaWAN rather than the earlier raw-LoRa meter protocol.
+## Reporting and configuration
+
+Install the updated Pulse decoder before flashing. In the device's Configuration
+tab, set the bridge interval (30–86,400 seconds). The main node reports its
+saved interval on FPort 42 after boot and after a send-rate request. Configure
+each child separately. FPort 43 sends commands and 31 returns signed ACKs.
+
+Each fixed reporting deadline includes a 2.5-second listening grace period.
+It does not accumulate each cycle. This helps with nearly aligned devices,
+but does not synchronize independently started clocks. The bridge captures
+both available probes and the newest pending reading per BLE identity (up to
+32). Repeated advertisements coalesce. Samples expire after five minutes.
+
+FPort 33 carries a byte 0xD0–0xD2 indicating zero to two local Cayenne
+temperature records (4 bytes each), then one or more complete signed
+27-byte relay records. Two probes, camera and tilt use 63 bytes. If the
+current EU868 data rate limits capacity, extra packets follow as soon as
+LMIC permits. Local-only and single-child packets retain FPorts 1 and 30.
+Frames are unconfirmed. A radio transmission cannot guarantee reception.

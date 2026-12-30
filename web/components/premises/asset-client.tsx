@@ -43,6 +43,9 @@ export default function AssetClient({ siteId, assetId }: { siteId: string; asset
             <Icon name="cube" /> {asset.name}
           </h2>
           <span className="tree-meta">{placeOf(premises, asset)}</span>
+          <Link className="btn secondary" href={'/operations?site=' + encodeURIComponent(siteId) + '&asset=' + encodeURIComponent(assetId)}>
+            <Icon name="time" /> Schedule
+          </Link>
           <Link className="btn secondary" href={`/premises?site=${encodeURIComponent(premises.site.id)}&select=asset:${encodeURIComponent(asset.id)}`}>
             <Icon name="pencil" /> Edit
           </Link>

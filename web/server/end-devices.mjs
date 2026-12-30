@@ -31,8 +31,9 @@ export async function requireDevice(applicationId, deviceId) {
 /** Connection state from the last uplink: online, stale, offline or never_connected. */
 export function deviceState(row, at = Date.now()) {
   const last = row.last_seen_at ? new Date(row.last_seen_at).getTime() : null;
-  const offline = Math.max(1, integer('DEVICE_OFFLINE_AFTER_SECONDS', 86400));
-  const stale = Math.max(1, Math.min(offline, integer('DEVICE_STALE_AFTER_SECONDS', 300)));
+  const expected = Math.max(Number(row.scheduled_interval) || 0, Number(row.telemetry?.bridge_interval_seconds) || 0);
+  const offline = Math.max(1, expected * 3, integer('DEVICE_OFFLINE_AFTER_SECONDS', 86400));
+  const stale = Math.max(1, Math.min(offline, Math.max(expected * 2, integer('DEVICE_STALE_AFTER_SECONDS', 300))));
   const age = last == null ? null : Math.max(0, Math.floor((at - last) / 1000));
   return {
     connection_state: age == null ? 'never_connected' : age >= offline ? 'offline' : age >= stale ? 'stale' : 'online',
@@ -47,6 +48,18 @@ export function deviceState(row, at = Date.now()) {
 export function endDeviceMessage(row, { index, profile, surface = 'dashboard' }) {
   const telemetry = row.telemetry || {};
   const fields = (profile?.fields || []).map(field => pick(field, ['field_key', 'label', 'unit', 'data_type', 'display_order', 'precision_digits', 'min_value', 'max_value', 'visible_floor', 'visible_dashboard']));
+  // Keep probe labels local to the bridge, never the shared Cayenne profile.
+  if (row.role === 'ble_bridge' && (telemetry.temperature_2 != null ||
+      (telemetry.temperature_1 != null && telemetry.humidity == null && telemetry.relative_humidity_2 == null))) {
+    const template = fields.find(field => field.field_key === 'temperature');
+    const probe = (field_key, label) => ({
+      visible_floor: true, visible_dashboard: true, ...template,
+      field_key, label, data_type: 'number', unit: '°C', precision_digits: 1,
+    });
+    const others = fields.filter(field => !['temperature', 'temperature_1', 'temperature_2', 'humidity'].includes(field.field_key));
+    fields.splice(0, fields.length, probe('temperature_1', 'Ambient temperature'),
+      probe('temperature_2', 'Surface temperature'), ...others);
+  }
   return {
     ids: { device_id: row.device_id, application_ids: { application_id: row.application_id }, ...(row.dev_eui ? { dev_eui: row.dev_eui } : {}) },
     created_at: row.created_at,

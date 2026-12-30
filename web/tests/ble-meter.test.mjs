@@ -63,6 +63,33 @@ test('BLE meter frames decode confirmed, candidate, and unreadable payloads', ()
   assert.throws(() => decodeBleSample(buildMeterFrame(0xb4, 1848, { age: 301 }).toString('base64')), ApiError);
 });
 
+test('solar batch separates both local probes and authenticates each child independently', async () => {
+  const { decodeBridgeBatch } = await import('../server/uplinks.mjs');
+  const meter = buildMeterFrame(0xb4, 1848);
+  const tilt = buildMeterFrame(0xb3, 0x064f9c);
+  tilt[1] = 12;
+  createHmac('sha256', Buffer.from(process.env.BLE_RELAY_KEY, 'hex')).update(tilt.subarray(0, 16)).digest().copy(tilt, 16, 0, 8);
+  const bytes = Buffer.concat([Buffer.from([0xd2, 1, 103, 0, 200, 2, 103, 0, 215]), meter, tilt]);
+  const split = raw => decodeBridgeBatch(raw.toString('base64'));
+  const batch = split(bytes);
+  assert.deepEqual(batch.local, { temperature_1: 20, temperature_2: 21.5 });
+  assert.equal(decodeBleSample(batch.frames[0]).meter_reading, 18.48);
+  assert.equal(decodeBleSample(batch.frames[1]).pitch, 10);
+  assert.equal(decodeBleSample(batch.frames[1]).roll, -10);
+  const context = {};
+  runInNewContext(await readFile(new URL('../../firmware/solar_device/main_node_ble/ttn_uplink_formatter.js', import.meta.url), 'utf8'), context);
+  const result = context.decodeUplink({ fPort: 33, bytes: [...bytes] }).data;
+  assert.equal(result.ble_count, 2);
+  assert.equal(result.temperature_2, 21.5);
+  bytes[25] ^= 1;
+  assert.throws(() => decodeBleSample(split(bytes).frames[0]), ApiError);
+  assert.equal(decodeBleSample(split(bytes).frames[1]).roll, -10);
+  assert.throws(() => split(bytes.subarray(0, 62)), ApiError);
+  assert.throws(() => split(Buffer.from([0xd0])), ApiError);
+  assert.equal(split(Buffer.concat([Buffer.from([0xd0]), tilt, meter])).local, null);
+  assert.deepEqual(split(Buffer.concat([Buffer.from([0xd1, 2, 103, 0xff, 0xf6]), meter])).local, { temperature_2: -1 });
+});
+
 test('bridge formatter accepts meter BLE relay frames on FPort 30', async () => {
   const source = await readFile(new URL('../../firmware/solar_device/main_node_ble/ttn_uplink_formatter.js', import.meta.url), 'utf8');
   const context = {};

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
+import RenameDevice from './rename-device';
 import { pulse, requestJson } from '@/lib/api-client';
 import { Icon } from '@/components/layout/icons';
 import { useSite } from '@/components/layout/site-context';
@@ -19,6 +20,7 @@ import {
 } from '@/components/ui/pulse-inventory';
 
 type BleBridge = {
+  registered?: boolean;
   device_id: string;
   label?: string | null;
   dev_eui?: string | null;
@@ -78,6 +80,7 @@ export default function BleBridgesClient() {
         label: byId.get(b.ids.device_id)?.label || b.name || b.ids.device_id,
         dev_eui: b.ids.dev_eui ?? byId.get(b.ids.device_id)?.dev_eui ?? null,
         device_role: b.role ?? 'ble_bridge',
+        registered: byId.get(b.ids.device_id)?.registered,
         connection_state: b.connection_state ?? 'never_connected',
       }));
       const candidates: BleBridge[] = siteDevices
@@ -265,6 +268,8 @@ export default function BleBridgesClient() {
                       <td className="num">{linked}</td>
                       <td>
                         <div className="row-actions">
+                          {siteId && <RenameDevice siteId={siteId} deviceId={bridge.device_id} label={bridge.label}
+                            registered={!!bridge.registered} onSaved={load} />}
                           <button
                             type="button"
                             disabled={busy || linked > 0}
@@ -467,6 +472,8 @@ export default function BleBridgesClient() {
                       </td>
                       <td>
                         <div className="row-actions">
+                          {siteId && <RenameDevice siteId={siteId} deviceId={sensor.device_id} label={sensor.label}
+                            registered={false} onSaved={load} />}
                           <button
                             type="button"
                             className="danger"

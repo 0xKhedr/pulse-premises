@@ -13,6 +13,8 @@ export function lanOrigins(interfaces, hostname) {
     }
   }
   if (hosts.size && /^[a-z0-9][a-z0-9-]*\.local$/.test(hostname ?? '')) hosts.add(hostname);
+  // A browser on the Pi can sign in even when both LAN interfaces are down.
+  hosts.add('localhost');
   return [...hosts].sort().map(host => 'http://' + host + ':8000');
 }
 

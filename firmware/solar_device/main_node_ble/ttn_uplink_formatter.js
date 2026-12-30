@@ -1,6 +1,22 @@
 // Optional TTN formatter. SBMS validates and decodes the signed raw FPort 30
 // payload itself; do not map a bridge's children into its own telemetry.
 function decodeUplink(input) {
+    if (input.fPort === 42 && input.bytes.length === 6 && input.bytes[0] === 1 && input.bytes[1] === 1) {
+        var b = input.bytes;
+        return {data:{bridge_interval_seconds:b[2]*16777216 + b[3]*65536 + b[4]*256 + b[5]}};
+    }
+    if (input.fPort === 33) {
+        var probes = input.bytes[0] - 0xD0;
+        var start = 1 + 4 * probes;
+        var children = (input.bytes.length - start) / 27;
+        if (!(probes >= 0 && probes <= 2 && children >= 1 && children <= 8 && children % 1 === 0))
+            return {errors:['Invalid relay batch.']};
+        var result = probes ? decodeUplink({fPort:1, bytes:input.bytes.slice(1, start)}) : {data:{}};
+        if (result.errors) return result;
+        result.data.bridge_frame = true;
+        result.data.ble_count = children;
+        return result;
+    }
     if (input.fPort === 30 && input.bytes.length === 27
         && [0xB1, 0xB2, 0xB3, 0xB4, 0xB5, 0xB6].indexOf(input.bytes[0]) !== -1) {
         return {data:{bridge_frame:true}};

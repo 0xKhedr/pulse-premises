@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import RenameDevice from '@/components/devices/rename-device';
 import { pulse, requestJson, tts } from '@/lib/api-client';
 import { Icon } from '@/components/layout/icons';
 import DeviceConfigurationClient from '@/components/devices/device-configuration-client';
@@ -38,7 +39,7 @@ type UplinkMessage = { received_at: string; decoded_payload?: Record<string, unk
 type UplinkHistory = { uplink_messages?: UplinkMessage[] };
 
 export default function DeviceClient({ deviceId, siteId }: { deviceId: string; siteId: string }) {
-  const { premises } = usePremises(siteId, { live: true });
+  const { premises, reload } = usePremises(siteId, { live: true });
   const { latestForDevice, commandsForSite, cancelCommand } = useCommandTracking();
   const [device, setDevice] = useState<(PremisesDevice & { registered?: boolean }) | null>(null);
   const [history, setHistory] = useState<UplinkMessage[]>([]);
@@ -81,13 +82,14 @@ export default function DeviceClient({ deviceId, siteId }: { deviceId: string; s
   const place = device?.site_id
     ? [premises?.site.name ?? siteId, building?.name, floor?.name, zone?.name, asset?.name].filter(Boolean).join(' › ')
     : '';
+  const probes = device?.role === 'ble_bridge' && device.telemetry_fields?.some(field => field.field_key === 'temperature_2');
   const historyKeys = [
     ...new Set(
-      history.flatMap(sample =>
+      [...(probes ? ['temperature_1', 'temperature_2'] : []), ...history.flatMap(sample =>
         Object.keys(sample.decoded_payload ?? {}).filter(key => typeof sample.decoded_payload?.[key] === 'number'),
-      ),
+      )],
     ),
-  ].slice(0, 6);
+  ].filter(key => !probes || key !== 'temperature').slice(0, 6);
 
   const evaluated = useMemo(
     () =>
@@ -147,6 +149,8 @@ export default function DeviceClient({ deviceId, siteId }: { deviceId: string; s
             />
           </div>
           {device && <SignalStrip signals={evaluated.signals} />}
+          {device && <RenameDevice siteId={siteId} deviceId={deviceId} label={device.label}
+            registered={device.transport !== 'ble' && !!device.registered} onSaved={reload} />}
           {siteId && (
             <Link className="btn secondary" href={`/premises?site=${encodeURIComponent(siteId)}&select=device:${encodeURIComponent(deviceId)}`}>
               <Icon name="pin" /> Show in Premises
@@ -262,7 +266,7 @@ export default function DeviceClient({ deviceId, siteId }: { deviceId: string; s
                         <tr>
                           <th>Received</th>
                           {historyKeys.map(key => (
-                            <th key={key}>{(key.charAt(0).toUpperCase() + key.slice(1)).replaceAll('_', ' ')}</th>
+                            <th key={key}>{probes && key === 'temperature_1' ? 'Ambient (°C)' : probes && key === 'temperature_2' ? 'Surface (°C)' : (key.charAt(0).toUpperCase() + key.slice(1)).replaceAll('_', ' ')}</th>
                           ))}
                         </tr>
                       </thead>
@@ -300,7 +304,8 @@ export default function DeviceClient({ deviceId, siteId }: { deviceId: string; s
 
           {tab === 'configuration' && (
             <div className="pane-padded">
-              <DeviceConfigurationClient deviceId={deviceId} label={device?.label} transport={device?.transport} />
+              <DeviceConfigurationClient deviceId={deviceId} label={device?.label} transport={device?.transport}
+                bridge={device?.role === 'ble_bridge'} reportedSeconds={Number(device?.telemetry?.bridge_interval_seconds) || undefined} />
             </div>
           )}
 

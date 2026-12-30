@@ -45,8 +45,38 @@ const SYSTEM_KEYS = new Set(['alarm_active', 'alarm_message', 'battery_percent',
 SYSTEM_KEYS.add('reference_rssi');
 const ALIASES = { relative_humidity: 'humidity', presence: 'motion', luminosity: 'lux', barometric_pressure: 'pressure', concentration: 'co2' };
 
+// SolarSensors.h sends either or both working DS18B20 probes on FPort 1.
+// A generic gateway formatter can omit these channels or misidentify the second.
+export function bridgeTemperatures(encoded) {
+  const bytes = Buffer.from(encoded || '', 'base64');
+  if (bytes.length !== 4 && bytes.length !== 8) return null;
+  const channels = {};
+  for (let offset = 0; offset < bytes.length; offset += 4) {
+    const channel = bytes[offset];
+    const key = 'temperature_' + channel;
+    if (![1, 2].includes(channel) || bytes[offset + 1] !== 0x67 || key in channels) return null;
+    channels[key] = bytes.readInt16BE(offset + 2) / 10;
+  }
+  return channels;
+}
+
+// FPort 33 carries zero to two local LPP temperatures and whole FPort 30
+// records. Each child still goes through the normal HMAC and replay checks.
+export function decodeBridgeBatch(encoded) {
+  check(typeof encoded === 'string' && encoded.length <= 296, 'Invalid bridge batch');
+  const raw = Buffer.from(encoded, 'base64');
+  check(raw.toString('base64') === encoded && [0xd0, 0xd1, 0xd2].includes(raw[0]), 'Invalid bridge batch header');
+  const start = 1 + 4 * (raw[0] - 0xd0);
+  check(raw.length > start && (raw.length - start) % 27 === 0, 'Incomplete bridge batch');
+  const local = start === 1 ? null : bridgeTemperatures(raw.subarray(1, start));
+  check(start === 1 || local, 'Invalid bridge temperature channels');
+  const frames = [];
+  for (let i = start; i < raw.length; i += 27) frames.push(raw.subarray(i, i + 27).toString('base64'));
+  return { local, frames };
+}
+
 /** Validates a decoded payload against the profile's fields; Cayenne channels map to plain keys. */
-export function normalizeTelemetry(profile, payload) {
+export function normalizeTelemetry(profile, payload, bridge = false) {
   check(payload && typeof payload === 'object' && !Array.isArray(payload), 'decoded_payload must be a JSON object');
   const normalized = Object.fromEntries(Object.entries(payload).filter(([key]) => key !== '__proto__' && key !== 'constructor').map(([key, value]) => [key.trim().toLowerCase(), value]));
   for (const [key, value] of Object.entries(normalized)) {
@@ -63,6 +93,11 @@ export function normalizeTelemetry(profile, payload) {
       const name = ALIASES[match[1]] || match[1];
       if (!Object.hasOwn(normalized, name)) normalized[name] = value;
     }
+  }
+  // Only ambient temperature belongs in room averages and temperature alarms.
+  if (bridge && normalized.temperature_2 != null) {
+    if (normalized.temperature_1 == null) delete normalized.temperature;
+    else normalized.temperature = normalized.temperature_1;
   }
   const telemetry = {};
   const errors = [];
@@ -151,6 +186,17 @@ export async function ingestUplink(envelope) {
   await query("UPDATE pulse.alarms SET resolved_at=now(), resolved_by='system', resolved_reason='Device telemetry resumed', updated_at=now() WHERE application_id=$1 AND device_id=$2 AND alarm_type='SYSTEM_OFFLINE' AND resolved_at IS NULL", [applicationId, row.device_id]);
 
   const port = Number(uplink.f_port);
+  if (port === 42 && row.role === 'ble_bridge') {
+    const data = Buffer.from(uplink.frm_payload || '', 'base64');
+    check(data.length === 6 && data[0] === 1 && data[1] === 1, 'Invalid interval report');
+    const seconds = data.readUInt32BE(2);
+    check(seconds >= 30 && seconds <= 86400, 'Invalid reported interval');
+    await query("UPDATE pulse.end_devices SET telemetry=COALESCE(telemetry,'{}'::jsonb) || $2::jsonb WHERE id=$1",
+      [row.id, JSON.stringify({ bridge_interval_seconds: seconds })]);
+    await refreshAlarmState(row);
+    publish('pulse.end_device.configuration', deviceIds(applicationId, row.device_id), { bridge_interval_seconds: seconds });
+    return;
+  }
   if (port === 31) {
     await routeBleAcknowledgment(row, uplink.frm_payload, receivedAt);
     await refreshAlarmState(row);
@@ -170,13 +216,46 @@ export async function ingestUplink(envelope) {
     await refreshAlarmState(row);
     return;
   }
-  let payload = uplink.decoded_payload;
-  if (port === 30) {
-    await refreshAlarmState(row);
-    ({ row, telemetry: payload } = await routeBleSample(row, uplink.frm_payload, receivedAt));
-    await query("UPDATE pulse.alarms SET resolved_at=now(), resolved_by='system', resolved_reason='Device telemetry resumed', updated_at=now() WHERE application_id=$1 AND device_id=$2 AND alarm_type='SYSTEM_OFFLINE' AND resolved_at IS NULL", [applicationId, row.device_id]);
+  if (port === 33 || port === 30) {
+    const batch = port === 33 ? decodeBridgeBatch(uplink.frm_payload) : { local: null, frames: [uplink.frm_payload] };
+    if (port === 33) await requireBridge(applicationId, row.device_id);
+    if (!batch.local) await refreshAlarmState(row);
+    let failure;
+    if (batch.local) {
+      try {
+        await storeSample(row, batch.local, uplink, receivedAt, true);
+      } catch (error) { failure = error; }
+    }
+    for (const frame of batch.frames) {
+      try {
+        // Commit the replay counter and the actual reading together.
+        const notify = await transaction(async () => {
+          const child = await routeBleSample(row, frame, receivedAt);
+          await query("UPDATE pulse.alarms SET resolved_at=now(), resolved_by='system', resolved_reason='Device telemetry resumed', updated_at=now() WHERE application_id=$1 AND device_id=$2 AND alarm_type='SYSTEM_OFFLINE' AND resolved_at IS NULL", [applicationId, child.row.device_id]);
+          return saveSample(child.row, child.telemetry, uplink, receivedAt, false);
+        });
+        await notify();
+      } catch (error) {
+        // A disabled, damaged or repeated child must not discard its siblings.
+        if (port === 30 || !(error instanceof ApiError) || error.status >= 500) failure ??= error;
+        else console.warn('Skipped BLE batch record', row.device_id, error.errorName);
+      }
+    }
+    if (failure) throw failure;
+    return;
   }
+  const bridge = row.role === 'ble_bridge' && port === 1;
+  const payload = (bridge && bridgeTemperatures(uplink.frm_payload)) || uplink.decoded_payload;
+  await storeSample(row, payload, uplink, receivedAt, bridge);
+}
 
+async function storeSample(...args) {
+  const notify = await transaction(() => saveSample(...args));
+  await notify();
+}
+
+async function saveSample(row, payload, uplink, receivedAt, bridge) {
+  const applicationId = row.application_id;
   let profile = row.profile_id ? await profileDetail(row.profile_id).catch(() => null) : null;
   if (!profile) {
     profile = await defaultProfile();
@@ -186,17 +265,21 @@ export async function ingestUplink(envelope) {
   check(profile.enabled && profile.status === 'active', 'The assigned sensor profile is disabled or not active', 'failed_precondition', 'profile_inactive');
   check(!row.profile_version || row.profile_version === profile.profile_version, 'The device profile version is outdated; assign the profile again', 'failed_precondition', 'profile_outdated');
   check(!row.configuration_checksum || !profile.schema_checksum || row.configuration_checksum === profile.schema_checksum, 'The device configuration does not match its profile', 'failed_precondition', 'checksum_mismatch');
-  const telemetry = enrich(normalizeTelemetry(profile, payload || {}), uplink);
+  const telemetry = enrich(normalizeTelemetry(profile, payload || {}, bridge), uplink);
   if (Array.isArray(payload?.tracking_bridges)) telemetry.tracking_bridges = payload.tracking_bridges;
   let raised = [];
-  await transaction(async () => {
-    await learnFields(profile, telemetry);
-    if (row.placed) raised = [...(await evaluateAlarms(row, profile, telemetry, receivedAt)), ...(await evaluateHealth(row, profile, telemetry))];
-    const summary = await refreshAlarmState(row);
-    Object.assign(telemetry, summary);
-    await update('end_devices', row.id, { telemetry: JSON.stringify(telemetry), last_seen_at: receivedAt });
-    await insert('uplink_messages', { application_id: applicationId, device_id: row.device_id, received_at: receivedAt, decoded_payload: JSON.stringify(telemetry) });
-  });
+  await learnFields(profile, telemetry);
+  if (row.role === 'ble_bridge' && row.telemetry?.bridge_interval_seconds != null)
+    telemetry.bridge_interval_seconds = row.telemetry.bridge_interval_seconds;
+  if (row.placed) raised = [...(await evaluateAlarms(row, profile, telemetry, receivedAt)), ...(await evaluateHealth(row, profile, telemetry))];
+  Object.assign(telemetry, await refreshAlarmState(row));
+  await update('end_devices', row.id, { telemetry: JSON.stringify(telemetry), last_seen_at: receivedAt });
+  await insert('uplink_messages', { application_id: applicationId, device_id: row.device_id, received_at: receivedAt, decoded_payload: JSON.stringify(telemetry) });
+  return () => publishSample(row, raised, telemetry, receivedAt);
+}
+
+async function publishSample(row, raised, telemetry, receivedAt) {
+  const applicationId = row.application_id;
   for (const alarm of raised) publishAlarm('pulse.alarm.raise', alarm);
   publish('pulse.end_device.telemetry', deviceIds(applicationId, row.device_id), { telemetry, received_at: receivedAt });
   if (raised.length) {

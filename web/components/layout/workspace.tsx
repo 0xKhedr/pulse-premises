@@ -28,6 +28,7 @@ export type WorkspaceProps = {
 const RAIL_ITEMS: Array<{ href: string; label: string; icon: IconName; match?: string[] }> = [
   { href: '/admin', label: 'Overview', icon: 'overview' },
   { href: '/premises', label: 'Monitor', icon: 'map', match: ['/sites/'] },
+  { href: '/operations', label: 'Operations', icon: 'time' },
   { href: '/device-capabilities-manager', label: 'Devices', icon: 'device' },
   { href: '/gateway-monitor', label: 'Gateways', icon: 'gateway' },
   { href: '/admin/ble-bridges', label: 'Intermediate gateways', icon: 'bluetooth' },

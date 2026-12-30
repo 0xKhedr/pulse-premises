@@ -26,6 +26,7 @@ export const NAV_SECTIONS: Array<{ title: NavSection; description: string }> = [
 /** The one list of admin pages: sidebar, breadcrumbs, Ctrl K palette and dashboard tools all read it. */
 export const ADMIN_NAVIGATION: NavItem[] = [
   { href: '/admin', label: 'Overview', section: 'Operate', icon: 'overview', keywords: 'dashboard home' },
+  { href: '/operations', label: 'Operations', section: 'Operate', icon: 'time', keywords: 'assets schedule intervals day night reporting automation', siteScoped: true },
   { href: '/dashboards', label: 'Statistics', section: 'Operate', icon: 'sliders', keywords: 'dashboards analytics energy environment occupancy safety comfort reports', siteScoped: true },
   { href: '/admin/alarms', label: 'Alerts', section: 'Operate', icon: 'bell', keywords: 'alarms alerts history settings thresholds rules notifications overrides recipients email' },
 

@@ -16,6 +16,7 @@ import { bleControlRoutes } from './ble-control.mjs';
 import { eventRoutes } from './events.mjs';
 import { dashboardRoutes } from './dashboards.mjs';
 import { assistantRoutes } from './assistant.mjs';
+import { operationsRoutes } from './operations.mjs';
 
 // Everything under /api/v3 is The Things Stack's API. Requests to /api/v3/pulse/*
 // are Pulse's own component, written in TTS's conventions; every other path is
@@ -35,7 +36,7 @@ function add(method, path, handler, { public: isPublic = false } = {}) {
   routes.push({ method, names, regex: new RegExp(`^${pattern}$`), handler, isPublic, literal });
   routes.sort((a, b) => b.literal - a.literal);
 }
-for (const register of [premisesRoutes, endDeviceRoutes, gatewayRoutes, profileRoutes, alarmRoutes, uplinkRoutes, enrollmentRoutes, bleRoutes, bleControlRoutes, eventRoutes, dashboardRoutes, assistantRoutes]) register(add);
+for (const register of [premisesRoutes, endDeviceRoutes, gatewayRoutes, profileRoutes, alarmRoutes, uplinkRoutes, enrollmentRoutes, bleRoutes, bleControlRoutes, eventRoutes, dashboardRoutes, assistantRoutes, operationsRoutes]) register(add);
 
 // Path parameters holding TTS-style identifiers are validated here, once.
 const IDENTIFIERS = new Set(['application_id', 'building_id', 'floor_id', 'zone_id', 'asset_id', 'device_id', 'gateway_id', 'profile_id']);

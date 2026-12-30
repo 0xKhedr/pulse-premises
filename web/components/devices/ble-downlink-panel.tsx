@@ -151,7 +151,7 @@ export default function BleDownlinkPanel({
       deviceId,
       deviceLabel: deviceLabel || deviceId,
       transport: 'ble',
-      commandLabel: command.kind === 'message' ? 'BLE message (blink twice)' : 'Sampling interval',
+      commandLabel: command.kind === 'message' ? 'BLE message' : 'Sampling interval',
       requestedValue: reqVal,
       reportedValue: mapped === 'confirmed' ? reqVal : 'Awaiting signed ACK',
       reportedAt: command.applied_at || null,
@@ -199,7 +199,7 @@ export default function BleDownlinkPanel({
         <label className="form-field">
           Command
           <select value={kind} disabled={busy} onChange={event => setKind(event.target.value as Command['kind'])}>
-            <option value="message">Message — blink twice</option>
+            <option value="message">Message</option>
             <option value="interval">Sampling interval</option>
           </select>
         </label>
@@ -207,7 +207,7 @@ export default function BleDownlinkPanel({
           <label className="form-field">
             Message
             <textarea value={text} disabled={busy} rows={2} onChange={event => setText(event.target.value)} />
-            <span className="muted">{bytes}/29 UTF-8 bytes. The sensor prints the message on Serial and blinks twice after receiving it.</span>
+            <span className="muted">{bytes}/29 UTF-8 bytes. The sensor prints the message on Serial.</span>
           </label>
         ) : (
           <label className="form-field">
@@ -225,7 +225,7 @@ export default function BleDownlinkPanel({
         )}
         {pending && (
           <p className="muted" style={{ margin: 0 }}>
-            A new command replaces the previous pending command. Retry resends the same command without repeating a completed blink.
+            A new command replaces the previous pending command. Retry safely resends the same command.
           </p>
         )}
         <div className="button-row">
