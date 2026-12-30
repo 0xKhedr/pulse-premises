@@ -1,9 +1,10 @@
 // Optional TTN formatter. SBMS validates and decodes the signed raw FPort 30
 // payload itself; do not map a bridge's children into its own telemetry.
 function decodeUplink(input) {
-    if (input.fPort === 42 && input.bytes.length === 6 && input.bytes[0] === 1 && input.bytes[1] === 1) {
+    if (input.fPort === 42 && input.bytes.length === 6 && input.bytes[0] === 1 && (input.bytes[1] === 1 || input.bytes[1] === 2)) {
         var b = input.bytes;
-        return {data:{bridge_interval_seconds:b[2]*16777216 + b[3]*65536 + b[4]*256 + b[5]}};
+        var seconds = b[2]*16777216 + b[3]*65536 + b[4]*256 + b[5];
+        return {data: input.bytes[1] === 2 ? {bridge_sleep_seconds: seconds} : {bridge_interval_seconds: seconds}};
     }
     if (input.fPort === 33) {
         var probes = input.bytes[0] - 0xD0;

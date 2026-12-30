@@ -7,6 +7,7 @@
 namespace BleControl {
 constexpr uint8_t DownlinkPort = 43, AckPort = 31;
 constexpr uint8_t Interval = 0xC1, IntervalAck = 0xC2;
+constexpr uint8_t Sleep = 0xC3, SleepAck = 0xC4;
 constexpr uint8_t Message = 0xD1, MessageStart = 0xD2, MessagePart = 0xD3, MessageAck = 0xD4;
 constexpr size_t FrameSize = 24, BodySize = 16, MaxMessage = 29, MaxCommand = 51, Slots = 8;
 constexpr uint64_t MaxSequence = 0xFFFFFFFFFFFFULL;
@@ -36,7 +37,7 @@ inline bool valid(const uint8_t* frame,size_t length) {
     if (!frame || length<22 || !identityValid(frame)) return false;
     if (frame[0]==Message) return frame[13]>0 && frame[13]<=MaxMessage && length==size_t(22+frame[13]);
     if (length!=FrameSize) return false;
-    if (frame[0]==Interval || frame[0]==IntervalAck) return argument(frame)>=30 && argument(frame)<=86400;
+    if (frame[0]==Interval || frame[0]==IntervalAck || frame[0]==Sleep || frame[0]==SleepAck) return argument(frame)>=1;
     if (frame[0]==MessageStart) return frame[13]>0 && frame[13]<=MaxMessage && frame[14]==0 && frame[15]==0;
     if (frame[0]==MessagePart) return frame[13]<(MaxMessage+1)/2;
     if (frame[0]==MessageAck) return frame[13]>0 && frame[13]<=MaxMessage;
@@ -46,6 +47,7 @@ inline bool ackMatches(const uint8_t* command,size_t length,const uint8_t* ack) 
     if (!valid(command,length) || !valid(ack,FrameSize)
         || memcmp(command+1,ack+1,12)!=0) return false;
     if (command[0]==Interval) return ack[0]==IntervalAck && argument(command)==argument(ack);
+    if (command[0]==Sleep) return ack[0]==SleepAck && argument(command)==argument(ack);
     if (command[0]!=Message || ack[0]!=MessageAck || ack[13]!=command[13]) return false;
     return checksum(command+14,command[13])==uint16_t((uint16_t(ack[14])<<8)|ack[15]);
 }
@@ -62,7 +64,7 @@ struct Queue {
     Entry entries[Slots];
     size_t cursor=0;
     bool accept(const uint8_t* frame,size_t length) {
-        if (!valid(frame,length) || (frame[0]!=Interval && frame[0]!=Message)) return false;
+        if (!valid(frame,length) || (frame[0]!=Interval && frame[0]!=Sleep && frame[0]!=Message)) return false;
         size_t slot=Slots,spare=Slots;
         for (size_t i=0;i<Slots;++i) {
             if (!entries[i].length) spare=i;

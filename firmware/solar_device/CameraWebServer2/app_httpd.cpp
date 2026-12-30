@@ -232,6 +232,22 @@ uint32_t pollMeterControl(uint32_t defaultMs) {
   return CameraMeterBle::control.poll(defaultMs);
 }
 
+void runMeterWakeWindow(uint32_t defaultMs, uint32_t minWindowMs, uint32_t maxWindowMs) {
+  CameraMeterBle::control.runWakeWindow(defaultMs, minWindowMs, maxWindowMs);
+}
+
+uint32_t takeMeterSleepSeconds() {
+  return CameraMeterBle::control.takeSleepSeconds();
+}
+
+bool meterControlAcknowledging() {
+  return CameraMeterBle::control.isAcknowledging();
+}
+
+void stopMeterControl() {
+  CameraMeterBle::stop();
+}
+
 void loadSavedCalibration() {
   loadCalibration();
 }

@@ -10,13 +10,14 @@ struct Credentials { uint8_t joinEui[8], appKey[16], devEui[8]; };
 
 inline bool parseInterval(const char* text, uint32_t& seconds) {
     if (!text || !text[0]) return false;
-    uint32_t value = 0;
+    uint64_t value = 0;
     for (size_t i = 0; text[i]; ++i) {
-        if (i >= 5 || text[i] < '0' || text[i] > '9') return false;
-        value = value * 10 + uint32_t(text[i] - '0');
+        if (i >= 10 || text[i] < '0' || text[i] > '9') return false;
+        value = value * 10 + uint64_t(text[i] - '0');
+        if (value > 0xFFFFFFFFULL) return false;
     }
-    if (value < 30 || value > 86400) return false;
-    seconds = value;
+    if (value < 1) return false;
+    seconds = uint32_t(value);
     return true;
 }
 
@@ -150,7 +151,7 @@ public:
         Preferences prefs;
         if (!prefs.begin(storageNamespace(), true)) return;
         const uint32_t stored = prefs.getUInt(intervalKey(), interval);
-        if (stored >= 30 && stored <= 86400) interval = stored;
+        if (stored >= 1) interval = stored;
         if (gateway) {
             String storedName = prefs.getString("nick", "");
             if (validName(storedName)) name = storedName;

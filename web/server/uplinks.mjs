@@ -188,10 +188,18 @@ export async function ingestUplink(envelope) {
   const port = Number(uplink.f_port);
   if (port === 42 && row.role === 'ble_bridge') {
     const data = Buffer.from(uplink.frm_payload || '', 'base64');
-    check(data.length === 6 && data[0] === 1 && data[1] === 1, 'Invalid interval report');
+    check(data.length === 6 && data[0] === 1 && (data[1] === 1 || data[1] === 2), 'Invalid interval or sleep report');
     const seconds = data.readUInt32BE(2);
-    check(seconds >= 30 && seconds <= 86400, 'Invalid reported interval');
-    await query("UPDATE pulse.end_devices SET telemetry=COALESCE(telemetry,'{}'::jsonb) || $2::jsonb WHERE id=$1",
+    check(seconds >= 1, 'Invalid reported duration');
+    if (data[1] === 2) {
+      const wakeAt = new Date(receivedAt.getTime() + seconds * 1000);
+      await query("UPDATE pulse.end_devices SET sleeping_until=$3, telemetry=COALESCE(telemetry,'{}'::jsonb) || $2::jsonb WHERE id=$1",
+        [row.id, JSON.stringify({ bridge_sleep_seconds: seconds, bridge_sleep_until: wakeAt.toISOString() }), wakeAt]);
+      await refreshAlarmState(row);
+      publish('pulse.end_device.configuration', deviceIds(applicationId, row.device_id), { bridge_sleep_seconds: seconds, sleeping_until: wakeAt.toISOString() });
+      return;
+    }
+    await query("UPDATE pulse.end_devices SET sleeping_until=NULL, telemetry=COALESCE(telemetry,'{}'::jsonb) || $2::jsonb WHERE id=$1",
       [row.id, JSON.stringify({ bridge_interval_seconds: seconds })]);
     await refreshAlarmState(row);
     publish('pulse.end_device.configuration', deviceIds(applicationId, row.device_id), { bridge_interval_seconds: seconds });
@@ -273,7 +281,7 @@ async function saveSample(row, payload, uplink, receivedAt, bridge) {
     telemetry.bridge_interval_seconds = row.telemetry.bridge_interval_seconds;
   if (row.placed) raised = [...(await evaluateAlarms(row, profile, telemetry, receivedAt)), ...(await evaluateHealth(row, profile, telemetry))];
   Object.assign(telemetry, await refreshAlarmState(row));
-  await update('end_devices', row.id, { telemetry: JSON.stringify(telemetry), last_seen_at: receivedAt });
+  await update('end_devices', row.id, { telemetry: JSON.stringify(telemetry), last_seen_at: receivedAt, sleeping_until: null });
   await insert('uplink_messages', { application_id: applicationId, device_id: row.device_id, received_at: receivedAt, decoded_payload: JSON.stringify(telemetry) });
   return () => publishSample(row, raised, telemetry, receivedAt);
 }

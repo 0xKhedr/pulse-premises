@@ -35,12 +35,15 @@ export function deviceState(row, at = Date.now()) {
   const offline = Math.max(1, expected * 3, integer('DEVICE_OFFLINE_AFTER_SECONDS', 86400));
   const stale = Math.max(1, Math.min(offline, Math.max(expected * 2, integer('DEVICE_STALE_AFTER_SECONDS', 300))));
   const age = last == null ? null : Math.max(0, Math.floor((at - last) / 1000));
+  const sleepEnd = row.sleeping_until ? new Date(row.sleeping_until).getTime() : null;
+  const sleeping = sleepEnd != null && at < sleepEnd + 20 * 60 * 1000;
   return {
-    connection_state: age == null ? 'never_connected' : age >= offline ? 'offline' : age >= stale ? 'stale' : 'online',
+    connection_state: age == null ? 'never_connected' : sleeping ? 'online' : age >= offline ? 'offline' : age >= stale ? 'stale' : 'online',
     last_seen_age_seconds: age,
     commissioned: !!row.placed,
     stale_after_seconds: stale,
     offline_after_seconds: offline,
+    sleeping_until: row.sleeping_until || null,
   };
 }
 

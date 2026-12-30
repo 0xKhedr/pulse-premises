@@ -2,20 +2,24 @@
 /* BLE environment advertisements -> LoRaWAN Class A, TTGO LoRa32 V2.1.
  * NimBLE-Arduino 2.5.x; MCCI LMIC EU868/SX1276. OLED status + Wi-Fi setup.
  * One latest sample per sensor, up to 32. Drain every cycle in bounded
- * batches. LMIC retains normal duty-cycle enforcement and ADR.
+ * batches. Stays awake during daytime; supports one-shot overnight deep sleep
+ * via FPort 42 command 2 with RTC LMIC session resumption.
  */
 #include <Arduino.h>
 #include <NimBLEDevice.h>
 #include <Preferences.h>
 #include <Wire.h>
 #include <SPI.h>
+#include <sys/time.h>
 #include <esp_mac.h>
+#include <esp_sleep.h>
 #include <lmic.h>
 #include <hal/hal.h>
 #include <Adafruit_SSD1306.h>
 #include "BleScreen.h"
 #include "BleSetup.h"
 #include "BleAuth.h"
+#include "LmicSleepSession.h"
 #include "RelayBatch.h"
 #include "SendRateConfig.h"
 #include "lorawan_credentials.h"
@@ -48,6 +52,12 @@ static char nickname[49] = "";
 static uint8_t pendingConfig[6];
 static bool configPending = false;
 static bool reportInterval = true, sendingInterval = false;
+static uint32_t pendingSleepSeconds = 0;
+static bool sleepAckPending = false, sendingSleepAck = false, sleepReady = false;
+static constexpr uint32_t RtcMagicValid = 0x53424D53UL;
+RTC_DATA_ATTR static uint32_t rtcMagic = 0;
+RTC_DATA_ATTR static LmicSleepSession::Session rtcLmic = {};
+RTC_DATA_ATTR static uint64_t rtcSleptAtUs = 0;
 static BleSetup::Portal setupPortal(true);
 static Adafruit_SSD1306 display(128, 64, &Wire, -1);
 static bool oledReady = false;
@@ -60,6 +70,12 @@ static uint8_t pendingControl[BleControl::MaxCommand], pendingAck[BleControl::Fr
 static size_t pendingControlLength = 0, sendingControl = BleControl::Slots;
 static bool controlAckPending = false, controlSavePending = false;
 static uint64_t sendingControlSequence = 0;
+
+static uint64_t rtcNowUs() {
+    struct timeval tv = {};
+    gettimeofday(&tv, nullptr);
+    return uint64_t(tv.tv_sec) * 1000000ULL + uint64_t(tv.tv_usec);
+}
 
 static bool saveCommands(const BleControl::Queue& value) {
     Preferences prefs;
@@ -160,7 +176,7 @@ class SensorScan : public NimBLEScanCallbacks {
         const std::string data = device->getManufacturerData();
         if (data.size() != BleRelay::FrameSize + 2 || uint8_t(data[0]) != 0xFF || uint8_t(data[1]) != 0xFF) return;
         const auto* frame = reinterpret_cast<const uint8_t*>(data.data() + 2);
-        if (frame[0]==BleControl::IntervalAck || frame[0]==BleControl::MessageAck) {
+        if (frame[0]==BleControl::IntervalAck || frame[0]==BleControl::SleepAck || frame[0]==BleControl::MessageAck) {
             if (!BleRelay::controlAuthenticated(frame,BleControl::FrameSize)) return;
             portENTER_CRITICAL(&sampleLock);
             memcpy(pendingAck,frame,BleControl::FrameSize);controlAckPending=true;
@@ -188,22 +204,26 @@ static void sendPacket() {
     retryPending = false;
     bool heartbeat = false;
     if (!draining) {
-        if (!reportClock.take(now)) return;
-        portENTER_CRITICAL(&sampleLock);
-        batch.capture(samples, millis());
-        portEXIT_CRITICAL(&sampleLock);
-        uint8_t localPort = 1;
-        batch.localBytes = 0;
-        solarSensorPacket(batch.local, batch.localBytes, localPort);
-        heartbeat = !batch.pending();
-        draining = true;
+        if (sleepAckPending) {
+            draining = true;
+        } else {
+            if (!reportClock.take(now)) return;
+            portENTER_CRITICAL(&sampleLock);
+            batch.capture(samples, millis());
+            portEXIT_CRITICAL(&sampleLock);
+            uint8_t localPort = 1;
+            batch.localBytes = 0;
+            solarSensorPacket(batch.local, batch.localBytes, localPort);
+            heartbeat = !batch.pending();
+            draining = true;
+        }
     }
 
     uint8_t payload[MAX_LEN_FRAME] = {};
     size_t length = 0;
     uint8_t port = 0;
     sendingControl = BleControl::Slots;
-    sendingData = sendingName = sendingInterval = false;
+    sendingData = sendingName = sendingInterval = sendingSleepAck = false;
     if (batch.pending()) {
         length = batch.pack(payload, RelayBatch::capacity(LMIC.datarate, MAX_LEN_FRAME), port, millis());
         sendingData = length != 0;
@@ -214,6 +234,13 @@ static void sendPacket() {
             port = BleControl::AckPort;
             length = BleControl::FrameSize;
             sendingControlSequence = BleControl::sequence(payload);
+        } else if (sleepAckPending) {
+            sendingSleepAck = true;
+            port = SendRateConfig::Port;
+            length = 6;
+            payload[0] = 1;
+            payload[1] = SendRateConfig::CommandSleep;
+            for (unsigned i = 0; i < 4; ++i) payload[5 - i] = uint8_t(pendingSleepSeconds >> (8 * i));
         } else if (nicknamePending) {
             sendingName = true;
             port = 10;
@@ -254,6 +281,9 @@ void onEvent(ev_t event) {
             radioState = "JOINED";
             LMIC_setLinkCheckMode(0);
             LMIC_setAdrMode(1);
+#if ARDUINO_LMIC_VERSION >= ARDUINO_LMIC_VERSION_CALC(6, 0, 0, 0)
+            LmicSleepSession::rememberJoin(rtcLmic.join, credentials.appKey);
+#endif
             Serial.println(F("[LORA] Joined; approve this device as an intermediate bridge in SBMS."));
             break;
         case EV_TXCOMPLETE:
@@ -268,6 +298,7 @@ void onEvent(ev_t event) {
             }
             if (sendingName) nicknamePending = false;
             if (sendingInterval) reportInterval = false;
+            if (sendingSleepAck) { sleepAckPending = false; sleepReady = true; }
             if (sendingControl<BleControl::Slots) {
                 commands.sent(sendingControl,sendingControlSequence);controlSavePending=true;
             }
@@ -338,14 +369,39 @@ static void serialConsole() {
     }
 }
 
+static void enterBridgeDeepSleep(uint32_t seconds) {
+    Serial.printf("[SLEEP] Entering deep sleep for %lu seconds...\n", (unsigned long)seconds);
+    if (joined && LmicSleepSession::canResume(rtcLmic)) {
+        LmicSleepSession::capture(rtcLmic);
+        rtcSleptAtUs = rtcNowUs();
+        rtcMagic = RtcMagicValid;
+    } else {
+        rtcMagic = 0;
+    }
+    if (scanner) scanner->stop();
+    if (controlAdvertiser) controlAdvertiser->stop();
+    NimBLEDevice::deinit(true);
+    LMIC_shutdown();
+    if (oledReady) display.ssd1306_command(SSD1306_DISPLAYOFF);
+    Wire.end();
+    Serial.flush();
+    const uint64_t sleepUs = uint64_t(seconds) * 1000000ULL;
+    if (esp_sleep_enable_timer_wakeup(sleepUs) == ESP_OK) {
+        esp_deep_sleep_start();
+    }
+    Serial.println(F("[SLEEP] Wake timer unavailable; restarting."));
+    ESP.restart();
+}
+
 void setup() {
     Serial.begin(115200);
+    const bool timerWake = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER;
     Wire.begin(21,22); Wire.setTimeOut(50);
     Wire.beginTransmission(0x3C);
     oledReady = Wire.endTransmission() == 0
         && display.begin(SSD1306_SWITCHCAPVCC, 0x3C, true, false);
     if (!oledReady) Serial.println(F("[OLED] Unavailable; continuing with Serial and Wi-Fi setup."));
-    showGatewayMessage("Starting hardware...");
+    showGatewayMessage(timerWake ? "Waking up..." : "Starting hardware...");
     uint8_t mac[6];
     if (esp_read_mac(mac, ESP_MAC_WIFI_STA) != ESP_OK) {
         Serial.println(F("MAC unavailable")); showGatewayMessage("MAC unavailable"); while (true) delay(1000);
@@ -363,14 +419,15 @@ void setup() {
     setupPortal.name = nickname;
     setupPortal.identity = devEuiText;
     Serial.printf("[NAME] %s\n",nickname);
-    showGatewayMessage("Double RST for setup");
-    if (setupPortal.requested(false, solarStartupWindow)) {
+    if (!timerWake) showGatewayMessage("Double RST for setup");
+    if (setupPortal.requested(timerWake, solarStartupWindow)) {
         if (!setupPortal.run(showGatewaySetup)) {
             showGatewayMessage("Wi-Fi setup failed"); while (true) delay(1000);
         }
         ESP.restart();
         return;
     }
+    if (timerWake) solarStartupWindow();
     WiFi.mode(WIFI_OFF);
     NimBLEDevice::init("");
     loadCommands();
@@ -389,7 +446,24 @@ void setup() {
     }
     LMIC_reset();
     LMIC_setClockError(MAX_CLOCK_ERROR * 10 / 100);
-    radioState = "JOINING";
+    bool resumed = false;
+    if (timerWake && rtcMagic == RtcMagicValid && LmicSleepSession::canResume(rtcLmic)) {
+        const uint64_t nowUs = rtcNowUs();
+        const uint64_t elapsedUs = nowUs > rtcSleptAtUs ? nowUs - rtcSleptAtUs : 0;
+        resumed = LmicSleepSession::restore(rtcLmic, elapsedUs);
+    }
+    rtcMagic = 0;
+    if (resumed) {
+        joined = true;
+        radioState = "JOINED";
+        nicknamePending = false;
+        reportInterval = true;
+        reportClock.reset(millis(), intervalSeconds);
+        scanner->start(0);
+        Serial.println(F("[SLEEP] Resumed LoRaWAN session after overnight deep sleep."));
+    } else {
+        radioState = "JOINING";
+    }
     refreshGatewayScreen(true);
     sendPacket();
 }
@@ -413,10 +487,25 @@ void loop() {
                 }
                 prefs.end();
             }
+        } else if (SendRateConfig::decodeSleep(SendRateConfig::Port,pendingConfig,sizeof(pendingConfig),seconds)) {
+            pendingSleepSeconds = seconds;
+            sleepAckPending = true;
+            sleepReady = false;
+            Serial.printf("[SLEEP] One-shot deep sleep queued: %lu s\n", (unsigned long)seconds);
         }
     }
     if (joined && !txActive && !scanner->isScanning()) scanner->start(0);
     if (joined && !txActive) processControl();
     sendPacket();
+    if (sleepReady && !txActive && !controlSavePending && pendingSleepSeconds) {
+        uint8_t dummy[BleControl::FrameSize];
+        size_t slot = 0;
+        if (!commands.nextAck(dummy, slot)) {
+            const uint32_t seconds = pendingSleepSeconds;
+            pendingSleepSeconds = 0;
+            sleepReady = false;
+            enterBridgeDeepSleep(seconds);
+        }
+    }
     refreshGatewayScreen();
 }

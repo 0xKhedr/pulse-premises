@@ -132,4 +132,9 @@ inline bool publishUnreadable() {
                 (unsigned long long)sequence);
   return true;
 }
+inline void stop() {
+  control.stop();
+  advertiser = nullptr;
+  initialized = false;
+}
 }  // namespace CameraMeterBle

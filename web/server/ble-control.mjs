@@ -23,12 +23,12 @@ export function messageChecksum(bytes) {
 export function encodeBleCommand(sensorId, sequence, { kind, interval_seconds, message }) {
   check(/^[A-F0-9]{12}$/i.test(sensorId) && !/^(000000000000|FFFFFFFFFFFF)$/i.test(sensorId), 'Invalid BLE identity');
   check(Number.isSafeInteger(sequence) && sequence > 0 && sequence <= 0xffffffffffff, 'Invalid BLE command sequence');
-  check(kind === 'interval' || kind === 'message', 'Choose interval or message');
+  check(kind === 'interval' || kind === 'sleep' || kind === 'message', 'Choose interval, sleep, or message');
   const text = kind === 'message' ? Buffer.from(typeof message === 'string' ? message : '', 'utf8') : null;
   if (text) check(text.length >= 1 && text.length <= 29, 'A BLE message must contain 1–29 UTF-8 bytes');
-  else check(Number.isInteger(interval_seconds) && interval_seconds >= 30 && interval_seconds <= 86400, 'Choose an interval from 30 to 86400 seconds');
+  else check(Number.isInteger(interval_seconds) && interval_seconds >= 1 && interval_seconds <= 0xffffff, 'Enter a positive integer number of seconds');
   const body = Buffer.alloc(text ? 14 + text.length : 16);
-  body[0] = text ? 0xd1 : 0xc1;
+  body[0] = text ? 0xd1 : kind === 'sleep' ? 0xc3 : 0xc1;
   Buffer.from(sensorId, 'hex').copy(body, 1); body.writeUIntBE(sequence, 7, 6);
   if (text) { body[13] = text.length; text.copy(body, 14); }
   else body.writeUIntBE(interval_seconds, 13, 3);
@@ -37,18 +37,19 @@ export function encodeBleCommand(sensorId, sequence, { kind, interval_seconds, m
 export function decodeBleAcknowledgment(encoded) {
   check(typeof encoded === 'string' && /^[A-Za-z0-9+/]+={0,2}$/.test(encoded), 'Invalid BLE acknowledgement Base64');
   const raw = Buffer.from(encoded, 'base64');
-  check(raw.length === 24 && [0xc2, 0xd4].includes(raw[0]), 'Invalid BLE command acknowledgement');
+  check(raw.length === 24 && [0xc2, 0xc4, 0xd4].includes(raw[0]), 'Invalid BLE command acknowledgement');
   check(timingSafeEqual(signature(raw.subarray(0, 16)), raw.subarray(16)), 'BLE acknowledgement authentication failed');
   const sensor_id = raw.subarray(1, 7).toString('hex').toUpperCase(), sequence = raw.readUIntBE(7, 6);
   check(!['000000000000', 'FFFFFFFFFFFF'].includes(sensor_id) && sequence > 0, 'Invalid acknowledgement identity or sequence');
   const message = raw[0] === 0xd4;
-  const result = { sensor_id, sequence, kind: message ? 'message' : 'interval', ...(message ? { length: raw[13], checksum: raw.readUInt16BE(14) } : { interval_seconds: raw.readUIntBE(13, 3) }) };
-  check(message ? result.length >= 1 && result.length <= 29 : result.interval_seconds >= 30 && result.interval_seconds <= 86400, 'Invalid acknowledged command value');
+  const kind = message ? 'message' : raw[0] === 0xc4 ? 'sleep' : 'interval';
+  const result = { sensor_id, sequence, kind, ...(message ? { length: raw[13], checksum: raw.readUInt16BE(14) } : { interval_seconds: raw.readUIntBE(13, 3) }) };
+  check(message ? result.length >= 1 && result.length <= 29 : result.interval_seconds >= 1 && result.interval_seconds <= 0xffffff, 'Invalid acknowledged command value');
   return result;
 }
 export function acknowledgmentMatches(command, ack) {
   if (command.kind !== ack.kind || Number(command.sequence) !== ack.sequence) return false;
-  return command.kind === 'interval' ? command.interval_seconds === ack.interval_seconds
+  return command.kind === 'interval' || command.kind === 'sleep' ? command.interval_seconds === ack.interval_seconds
     : Buffer.byteLength(command.message, 'utf8') === ack.length && messageChecksum(Buffer.from(command.message, 'utf8')) === ack.checksum;
 }
 const publicCommand = row => row ? {
@@ -94,7 +95,7 @@ export async function queueBleCommand(context) {
     return await one(`INSERT INTO pulse.ble_downlinks (created_at,updated_at,application_id,device_id,bridge_device_id,sequence,kind,interval_seconds,message,status)
       VALUES (now(),now(),$1,$2,$3,$4,$5,$6,$7,'queueing') ON CONFLICT (application_id,device_id) DO UPDATE
       SET created_at=now(),updated_at=now(),bridge_device_id=excluded.bridge_device_id,sequence=excluded.sequence,kind=excluded.kind,interval_seconds=excluded.interval_seconds,message=excluded.message,status='queueing',applied_at=NULL,error=NULL RETURNING *`,
-    [applicationId, deviceId, bridge.device_id, sequence, kind, kind === 'interval' ? interval_seconds : null, kind === 'message' ? message : null]);
+    [applicationId, deviceId, bridge.device_id, sequence, kind, kind === 'interval' || kind === 'sleep' ? interval_seconds : null, kind === 'message' ? message : null]);
   });
   const payload = encodeBleCommand(sensor.ble_sensor_id, Number(command.sequence), command);
   let status = 'queued', error = null;

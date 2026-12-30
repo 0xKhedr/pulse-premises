@@ -61,7 +61,7 @@ export async function validateProfile(data, excludeId = null) {
     payload_encoder_key: String(data.payload_encoder_key || '').trim().toLowerCase(),
     payload_version: int(data.payload_version ?? 1, 'payload_version', 1, 9999),
     f_port: int(data.f_port ?? 1, 'f_port', 1, 223),
-    uplink_interval_seconds: int(data.uplink_interval_seconds ?? 60, 'uplink_interval_seconds', 5, 86400),
+    uplink_interval_seconds: int(data.uplink_interval_seconds ?? 60, 'uplink_interval_seconds', 1, 2147483647),
     formatters: { up_formatter: formatters.up_formatter || 'FORMATTER_JAVASCRIPT', up_formatter_parameter: String(formatters.up_formatter_parameter || '').trim() },
     icon_type: data.icon_type || 'default',
     icon_color: data.icon_color || null,

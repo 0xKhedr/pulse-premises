@@ -13,7 +13,7 @@ import {
 import { ConnectionBanner, type CommandLifecycleState } from '@/components/ui/pulse-inventory';
 
 type Command = {
-  kind: 'interval' | 'message';
+  kind: 'interval' | 'sleep' | 'message';
   sequence: number;
   status: string;
   interval_seconds?: number;
@@ -81,14 +81,14 @@ export default function BleDownlinkPanel({
   const valid =
     kind === 'message'
       ? bytes > 0 && bytes <= 29
-      : Number.isInteger(Number(seconds)) && Number(seconds) >= 30 && Number(seconds) <= 86400;
+      : Number.isInteger(Number(seconds)) && Number(seconds) >= 1;
 
   async function send(event?: FormEvent, retry = false) {
     event?.preventDefault();
     if (!endpoint || !siteId || busy || (!retry && !valid)) return;
     setBusy(true);
     setError('');
-    const cmdLabel = kind === 'message' ? `Message: ${text}` : `Interval ${seconds} s`;
+    const cmdLabel = kind === 'message' ? `Message: ${text}` : kind === 'sleep' ? `Deep sleep ${seconds} s` : `Sampling interval ${seconds} s`;
     const requestedVal = kind === 'message' ? text : `${seconds} s`;
     try {
       const result = await requestJson<Status>(endpoint, {
@@ -151,7 +151,7 @@ export default function BleDownlinkPanel({
       deviceId,
       deviceLabel: deviceLabel || deviceId,
       transport: 'ble',
-      commandLabel: command.kind === 'message' ? 'BLE message' : 'Sampling interval',
+      commandLabel: command.kind === 'message' ? 'BLE message' : command.kind === 'sleep' ? 'One-shot deep sleep' : 'Sampling interval',
       requestedValue: reqVal,
       reportedValue: mapped === 'confirmed' ? reqVal : 'Awaiting signed ACK',
       reportedAt: command.applied_at || null,
@@ -201,6 +201,7 @@ export default function BleDownlinkPanel({
           <select value={kind} disabled={busy} onChange={event => setKind(event.target.value as Command['kind'])}>
             <option value="message">Message</option>
             <option value="interval">Sampling interval</option>
+            <option value="sleep">One-shot deep sleep</option>
           </select>
         </label>
         {kind === 'message' ? (
@@ -211,11 +212,10 @@ export default function BleDownlinkPanel({
           </label>
         ) : (
           <label className="form-field">
-            Sampling interval (seconds)
+            {kind === 'sleep' ? 'Deep sleep duration (seconds)' : 'Sampling interval (seconds)'}
             <input
               type="number"
-              min={30}
-              max={86400}
+              min={1}
               step={1}
               value={seconds}
               disabled={busy}

@@ -460,6 +460,7 @@ CREATE TABLE IF NOT EXISTS pulse.ble_downlinks (
 CREATE UNIQUE INDEX IF NOT EXISTS ble_downlink_device_index ON pulse.ble_downlinks (application_id,device_id);
 
 ALTER TABLE pulse.end_devices ADD COLUMN IF NOT EXISTS scheduled_interval integer;
+ALTER TABLE pulse.end_devices ADD COLUMN IF NOT EXISTS sleeping_until timestamptz;
 CREATE TABLE IF NOT EXISTS pulse.asset_schedules (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   asset_id uuid UNIQUE NOT NULL,
@@ -469,11 +470,19 @@ CREATE TABLE IF NOT EXISTS pulse.asset_schedules (
   restoring boolean NOT NULL DEFAULT false,
   day_start varchar(5) NOT NULL,
   night_start varchar(5) NOT NULL,
-  day_seconds integer NOT NULL CHECK (day_seconds BETWEEN 30 AND 86400),
-  night_seconds integer NOT NULL CHECK (night_seconds BETWEEN 30 AND 86400),
+  day_seconds integer NOT NULL CHECK (day_seconds > 0),
+  night_seconds integer NOT NULL CHECK (night_seconds > 0),
+  night_mode varchar(16) NOT NULL DEFAULT 'sleep',
+  device_intervals jsonb NOT NULL DEFAULT '{}',
+  sleep_until timestamptz,
   phase text,
   results jsonb NOT NULL DEFAULT '{}',
   error text,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE pulse.asset_schedules DROP CONSTRAINT IF EXISTS asset_schedules_day_seconds_check;
+ALTER TABLE pulse.asset_schedules DROP CONSTRAINT IF EXISTS asset_schedules_night_seconds_check;
+ALTER TABLE pulse.asset_schedules ADD COLUMN IF NOT EXISTS night_mode varchar(16) NOT NULL DEFAULT 'sleep';
+ALTER TABLE pulse.asset_schedules ADD COLUMN IF NOT EXISTS device_intervals jsonb NOT NULL DEFAULT '{}';
+ALTER TABLE pulse.asset_schedules ADD COLUMN IF NOT EXISTS sleep_until timestamptz;

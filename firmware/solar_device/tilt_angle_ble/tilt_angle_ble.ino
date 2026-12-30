@@ -2,6 +2,7 @@
 #include <NimBLEDevice.h>
 #include <Preferences.h>
 #include <esp_mac.h>
+#include <esp_sleep.h>
 #include <math.h>
 #include "BleAuth.h"
 #include "PulseControl.h"
@@ -13,7 +14,8 @@ static PulseControl control;
 
 #define DEVICE_NAME "Tilt_Angle_Node"
 
-const unsigned long SEND_INTERVAL = 1000;
+const unsigned long SEND_INTERVAL = 60000;
+static constexpr uint32_t DEEP_SLEEP_MIN_SECONDS = 15;
 unsigned long lastSendTime = 0;
 NimBLEAdvertising* pAdvertising = nullptr;
 static uint8_t sensorIdentity[6];
@@ -35,6 +37,27 @@ static bool reserveSequence(uint64_t& sequence) {
   }
   sequence = nextSequence++;
   return true;
+}
+
+static void sleepMPU6050() {
+  Wire.beginTransmission(MPU_ADDR);
+  Wire.write(0x6B);
+  Wire.write(0x40); // PWR_MGMT_1 SLEEP bit
+  Wire.endTransmission();
+}
+
+static void enterTiltDeepSleep(uint64_t sleepUs) {
+  if (sleepUs < 1000000ULL) sleepUs = 1000000ULL;
+  Serial.printf("[SLEEP] Entering deep sleep for %llu s\n", (unsigned long long)(sleepUs / 1000000ULL));
+  sleepMPU6050();
+  Wire.end();
+  control.stop();
+  Serial.flush();
+  if (esp_sleep_enable_timer_wakeup(sleepUs) == ESP_OK) {
+    esp_deep_sleep_start();
+  }
+  Serial.println("[SLEEP] Wake timer unavailable; restarting.");
+  ESP.restart();
 }
 
 bool readMPU6050Raw(int16_t &ax, int16_t &ay, int16_t &az) {
@@ -73,11 +96,42 @@ bool updateTiltAdvertising(float pitch, float roll) {
   return control.publish(manufacturer + 2);
 }
 
+static bool sampleAndAdvertise() {
+  int16_t ax = 0, ay = 0, az = 0;
+  if (!readMPU6050Raw(ax, ay, az)) {
+    control.clearSample();
+    Serial.println("MPU6050 reading ERROR!");
+    return false;
+  }
+
+  float pitch = atan2(
+    (float)ax,
+    sqrt((float)ay * ay + (float)az * az)
+  ) * 180.0 / PI;
+
+  float roll = atan2(
+    (float)ay,
+    sqrt((float)ax * ax + (float)az * az)
+  ) * 180.0 / PI;
+
+  if (!updateTiltAdvertising(pitch, roll)) {
+    Serial.println("BLE sample not sent: check counter storage and BLE initialization.");
+    return false;
+  }
+
+  Serial.print("MPU_OK=YES | Advertising: TILT:");
+  Serial.print(pitch, 1);
+  Serial.print(",");
+  Serial.println(roll, 1);
+  return true;
+}
+
 void setup() {
   Serial.begin(115200);
-  delay(1500);
+  const bool timerWake = esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_TIMER;
+  delay(timerWake ? 60 : 500);
 
-  Serial.println("\n--- TILT ANGLE NODE STARTING ---");
+  Serial.println(timerWake ? "\n--- TILT ANGLE NODE WAKE ---" : "\n--- TILT ANGLE NODE STARTING ---");
 
   Wire.begin(I2C_SDA, I2C_SCL);
   Wire.setTimeOut(50);
@@ -86,6 +140,7 @@ void setup() {
   Wire.write(0x6B);
   Wire.write(0x00);
   uint8_t err = Wire.endTransmission();
+  delay(35); // Allow MPU6050 accelerometer to settle after waking from sleep.
 
   Serial.print("MPU6050 status: ");
   Serial.println(err == 0 ? "OK" : "ERROR");
@@ -105,45 +160,37 @@ void setup() {
   pAdvertising->setMaxInterval(240);
   if (!control.begin(pAdvertising, sensorIdentity)) Serial.println("[Pulse] Control unavailable");
 
-  Serial.println("BLE advertising initialized.");
-  Serial.print("Device name: ");
-  Serial.println(DEVICE_NAME);
-  Serial.println("Waiting for a valid tilt reading; main node relays signed BLE samples to Pulse.");
+  sampleAndAdvertise();
+  lastSendTime = millis();
+
+  // Keep BLE advertising + control scan open long enough for the bridge to hear
+  // this reading and deliver any queued interval or overnight sleep command.
+  control.runWakeWindow(SEND_INTERVAL, 6000, 10000);
+
+  const uint32_t oneShotSleep = control.takeSleepSeconds();
+  if (oneShotSleep > 0) {
+    enterTiltDeepSleep(uint64_t(oneShotSleep) * 1000000ULL);
+  }
+
+  const uint32_t periodMs = control.poll(SEND_INTERVAL);
+  if (periodMs >= DEEP_SLEEP_MIN_SECONDS * 1000UL) {
+    const uint64_t elapsedUs = uint64_t(millis()) * 1000ULL;
+    const uint64_t periodUs = uint64_t(periodMs) * 1000ULL;
+    enterTiltDeepSleep(periodUs > elapsedUs ? periodUs - elapsedUs : 1000000ULL);
+  }
 }
 
 void loop() {
   const uint32_t period = control.poll(SEND_INTERVAL);
+  const uint32_t oneShotSleep = control.takeSleepSeconds();
+  if (oneShotSleep > 0) {
+    enterTiltDeepSleep(uint64_t(oneShotSleep) * 1000000ULL);
+  }
+  if (period >= DEEP_SLEEP_MIN_SECONDS * 1000UL && !control.isAcknowledging()) {
+    enterTiltDeepSleep(uint64_t(period) * 1000ULL);
+  }
   const uint32_t elapsed = millis() - lastSendTime;
   if (lastSendTime && elapsed < period) { delay(5); return; }
   lastSendTime = lastSendTime ? lastSendTime + (elapsed / period) * period : millis();
-
-  int16_t ax = 0;
-  int16_t ay = 0;
-  int16_t az = 0;
-
-  if (!readMPU6050Raw(ax, ay, az)) {
-    control.clearSample();
-    Serial.println("MPU6050 reading ERROR!");
-    return;
-  }
-
-  float pitch = atan2(
-    (float)ax,
-    sqrt((float)ay * ay + (float)az * az)
-  ) * 180.0 / PI;
-
-  float roll = atan2(
-    (float)ay,
-    sqrt((float)ax * ax + (float)az * az)
-  ) * 180.0 / PI;
-
-  if (!updateTiltAdvertising(pitch, roll)) {
-    Serial.println("BLE sample not sent: check counter storage and BLE initialization.");
-    return;
-  }
-
-  Serial.print("MPU_OK=YES | Advertising: TILT:");
-  Serial.print(pitch, 1);
-  Serial.print(",");
-  Serial.println(roll, 1);
+  sampleAndAdvertise();
 }

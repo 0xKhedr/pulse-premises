@@ -96,7 +96,7 @@ function LorawanConfigurationClient({
   }, [load]);
 
   const parsedSeconds = Number(interval);
-  const isValid = Number.isInteger(parsedSeconds) && parsedSeconds >= 30 && parsedSeconds <= 86400;
+  const isValid = Number.isInteger(parsedSeconds) && parsedSeconds >= 1;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -171,8 +171,7 @@ function LorawanConfigurationClient({
               id="sendInterval"
               data-send-interval
               type="number"
-              min={30}
-              max={86400}
+              min={1}
               step={1}
               required
               disabled={busy || !canQueue}
@@ -183,7 +182,7 @@ function LorawanConfigurationClient({
             />
           </label>
           <p id="intervalHelp" className="muted">
-            30–86,400 seconds (24 hours). Longer intervals also mean a longer wait for future
+            Any positive whole number of seconds. Longer intervals also mean a longer wait for future
             configuration changes.
           </p>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginTop: 24 }}>

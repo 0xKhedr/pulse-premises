@@ -17,5 +17,6 @@
 .periods fieldset { padding: 14px; margin: 0; border: 1px solid var(--border-strong); min-width: 0; display: grid; gap: 10px; }
 .periods legend { padding: 0 6px; font-weight: 600; }
 .periods legend i { display: inline-block; width: 10px; height: 10px; margin-right: 8px; }
-.periods input { width: 100%; }
+.periods input, .periods select { width: 100%; }
+.intervalInput { width: 104px; }
 @media (max-width: 780px) { .layout { grid-template-columns: minmax(0,1fr); } .panel { padding: 14px; } }
