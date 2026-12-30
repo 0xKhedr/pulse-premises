@@ -46,7 +46,7 @@ export default function BleDownlinkPanel({
   initialKind?: Command['kind'];
 }) {
   const { siteId, user } = useSite();
-  const { recordCommand, commandsForSite } = useCommandTracking();
+  const { recordCommand, updateCommand, commandsForSite } = useCommandTracking();
   const [kind, setKind] = useState<Command['kind']>(initialKind);
   const [text, setText] = useState('Hello');
   const [seconds, setSeconds] = useState('30');
@@ -174,6 +174,40 @@ export default function BleDownlinkPanel({
     () => commandsForSite(siteId).filter(cmd => cmd.deviceId === deviceId).slice(0, 6),
     [commandsForSite, siteId, deviceId],
   );
+
+  // Keep the persistent CommandTrackingProvider log in sync with the authoritative
+  // server state from pulse.ble_downlinks so confirmed or superseded commands do
+  // not stay stuck on "Queued · awaiting window".
+  useEffect(() => {
+    if (!trackedFromServer || !siteId) return;
+    const existing = commandsForSite(siteId).filter(cmd => cmd.deviceId === deviceId);
+    for (const entry of existing) {
+      if (entry.id === trackedFromServer.id) {
+        if (
+          entry.status !== trackedFromServer.status ||
+          entry.reportedValue !== trackedFromServer.reportedValue ||
+          entry.resolvedAt !== trackedFromServer.resolvedAt ||
+          entry.error !== trackedFromServer.error
+        ) {
+          updateCommand(entry.id, {
+            status: trackedFromServer.status,
+            reportedValue: trackedFromServer.reportedValue,
+            reportedAt: trackedFromServer.reportedAt,
+            detail: trackedFromServer.detail,
+            transmittedAt: trackedFromServer.transmittedAt,
+            resolvedAt: trackedFromServer.resolvedAt,
+            error: trackedFromServer.error,
+          });
+        }
+      } else if (entry.status === 'queued' || entry.status === 'requested' || entry.status === 'transmitted') {
+        updateCommand(entry.id, {
+          status: 'cancelled',
+          detail: 'Superseded by a newer command on this BLE sensor',
+          resolvedAt: new Date().toISOString(),
+        });
+      }
+    }
+  }, [trackedFromServer, siteId, deviceId, commandsForSite, updateCommand]);
 
   return (
     <section aria-label="BLE sensor downlink" aria-busy={busy} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
